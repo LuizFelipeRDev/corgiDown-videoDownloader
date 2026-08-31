@@ -1,6 +1,6 @@
-# YtLueDownload
+# LueDownload
 
-A portable desktop application for downloading music and videos from YouTube. Built with Electron, Vite, React, and Tailwind CSS.
+A portable desktop application for downloading music and videos from various sites. Built with Electron, Vite, React, and Tailwind CSS.
 
 ![License](https://img.shields.io/badge/license-Unlicense-blue)
 ![Version](https://img.shields.io/badge/version-1.0.0-brightgreen)
@@ -8,8 +8,9 @@ A portable desktop application for downloading music and videos from YouTube. Bu
 ## Features
 
 - **Video Download** — Download videos in 480p, 720p, or 1080p quality
-- **Audio Download** — Extract audio in 192, 256, or 322 kbps MP3 format
-- **Metadata Fetching** — Automatically retrieves video title, author, duration, and thumbnail
+- **Audio Download** — Extract audio in 192, 256, or 320 kbps MP3 format
+- **Metadata Fetching** — Automatically retrieves title, author, duration, and thumbnail
+- **Multi-site** — Supports YouTube, Dailymotion, Vimeo, and many more via yt-dlp
 - **Persistent Settings** — Remembers your last selected tab and quality preferences
 - **Portable** — No installation required. Run directly from any folder
 - **Modern UI** — Pixel-art inspired interface with smooth animations
@@ -28,7 +29,7 @@ A portable desktop application for downloading music and videos from YouTube. Bu
 ## Project Structure
 
 ```
-yt-lue-download/
+lue-download/
 ├── assets/              # App icon and images
 ├── bin/                 # ffmpeg, ffprobe, ffplay
 ├── src/
@@ -97,8 +98,8 @@ music-quality=320
 
 ## How It Works
 
-1. Paste a YouTube URL into the input field
-2. The app fetches video metadata (title, author, thumbnail)
+1. Paste a URL into the input field
+2. The app fetches media metadata (title, author, thumbnail)
 3. Select your preferred quality
 4. Click **DOWNLOAD** — the app handles downloading and conversion via yt-dlp and ffmpeg
 

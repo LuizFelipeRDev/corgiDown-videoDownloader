@@ -1,6 +1,9 @@
-import { spawn } from 'child_process'
+import { spawn, execFile } from 'child_process'
+import { promisify } from 'util'
 import fs from 'fs'
 import path from 'path'
+
+const execFileAsync = promisify(execFile)
 import { resolveYtDlp, resolveFfmpegBin, resolveDeno, resolveDestino } from './paths.js'
 
 const BROWSERS = [
@@ -31,9 +34,10 @@ function typeArgs({ cfg, type, quality }) {
     args.push('--postprocessor-args', 'ffmpeg:-ar 44100')
     args.push('--parse-metadata', 'uploader:%(artist)s')
     args.push('--parse-metadata', 'uploader:%(album_artist)s')
+    args.push('--write-thumbnail')
   } else {
     const maxHeight = parseInt(quality, 10) || 720
-    args.push('-f', `bv*[height<=${maxHeight}]+ba/b[height<=${maxHeight}]`, '--merge-output-format', 'mp4')
+    args.push('-f', `bv*[height<=${maxHeight}]+ba/b[height<=${maxHeight}]/bv*+ba/b/best`, '--merge-output-format', 'mp4')
   }
   return args
 }
@@ -41,18 +45,24 @@ function typeArgs({ cfg, type, quality }) {
 function runOnce(ytdlp, cliArgs, onProgress) {
   return new Promise((resolve, reject) => {
     const child = spawn(ytdlp, cliArgs, { windowsHide: true })
+    let stderrOutput = ''
 
     child.stdout.on('data', (d) => {
       const line = d.toString()
       onProgress && onProgress({ percent: readPercent(line), line })
     })
     child.stderr.on('data', (d) => {
-      onProgress && onProgress({ percent: null, line: d.toString() })
+      const line = d.toString()
+      stderrOutput += line
+      onProgress && onProgress({ percent: null, line })
     })
     child.on('error', (err) => reject(err))
     child.on('close', (code) => {
       if (code === 0) resolve()
-      else reject(new Error(`yt-dlp saiu com codigo ${code}`))
+      else {
+        const detail = stderrOutput.trim() || 'Sem detalhes'
+        reject(new Error(`yt-dlp erro (codigo ${code}):\n${detail}`))
+      }
     })
   })
 }
@@ -60,6 +70,67 @@ function runOnce(ytdlp, cliArgs, onProgress) {
 function readPercent(text) {
   const m = text.match(/(\d+(?:\.\d+)?)%/)
   return m ? parseFloat(m[1]) : null
+}
+
+async function cropAndEmbedThumbnail(dest, ffmpegPath) {
+  try {
+    if (!fs.existsSync(ffmpegPath)) {
+      console.error('ffmpeg nao encontrado:', ffmpegPath)
+      return
+    }
+
+    const files = fs.readdirSync(dest)
+    const mp3Files = files.filter(f => f.endsWith('.mp3'))
+    const thumbFiles = files.filter(f => /\.(jpg|jpeg|webp|png)$/i.test(f))
+
+    if (mp3Files.length === 0 || thumbFiles.length === 0) return
+
+    const mp3 = mp3Files.sort().pop()
+    const mp3Base = path.parse(mp3).name
+    const mp3Path = path.join(dest, mp3)
+
+    const thumb = thumbFiles.find(t => {
+      const name = path.parse(t).name
+      return name.startsWith(mp3Base)
+    })
+    if (!thumb) return
+
+    const thumbPath = path.join(dest, thumb)
+    const croppedPath = path.join(dest, '__cropped_thumb.jpg')
+    const tmpMp3 = path.join(dest, '__tmp_embed.mp3')
+
+    const { stdout: cropOut, stderr: cropErr } = await execFileAsync(ffmpegPath, [
+      '-y', '-i', thumbPath,
+      '-vf', 'crop=min(iw\\,ih):min(iw\\,ih):(iw-min(iw\\,ih))/2:(ih-min(iw\\,ih))/2',
+      croppedPath
+    ])
+
+    if (!fs.existsSync(croppedPath)) {
+      console.error('Falha ao cortar thumbnail:', cropErr)
+      return
+    }
+
+    const { stdout: embedOut, stderr: embedErr } = await execFileAsync(ffmpegPath, [
+      '-y', '-i', mp3Path, '-i', croppedPath,
+      '-map', '0:a', '-map', '1:0',
+      '-c:a', 'copy',
+      '-id3v2_version', '3',
+      '-metadata:s:v', 'title=Album cover',
+      '-metadata:s:v', 'comment=Cover (front)',
+      tmpMp3
+    ])
+
+    if (!fs.existsSync(tmpMp3)) {
+      console.error('Falha ao embutir thumbnail:', embedErr)
+      return
+    }
+
+    fs.renameSync(tmpMp3, mp3Path)
+    try { fs.unlinkSync(croppedPath) } catch {}
+    try { fs.unlinkSync(thumbPath) } catch {}
+  } catch (err) {
+    console.error('Erro ao processar thumbnail:', err.message, err.stderr)
+  }
 }
 
 export default async function download({ cfg, url, type, quality, onProgress, onBrowser }) {
@@ -87,6 +158,11 @@ export default async function download({ cfg, url, type, quality, onProgress, on
 
     try {
       await runOnce(ytdlp, cliArgs, onProgress)
+      if (type === 'music') {
+        const ffmpegDir = resolveFfmpegBin(cfg)
+        const ffmpegExe = path.join(ffmpegDir, 'ffmpeg.exe')
+        await cropAndEmbedThumbnail(dest, ffmpegExe)
+      }
       return { dest, via: label }
     } catch (err) {
       lastError = err

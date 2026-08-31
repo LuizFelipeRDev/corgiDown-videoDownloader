@@ -35,7 +35,7 @@ export function readConfig() {
 export function writeConfig(patch) {
   const current = readConfig()
   const merged = { ...current, ...patch }
-  let content = '; YtLueDownload Configuration\n'
+  let content = '; LueDownload Configuration\n'
   content += '; Leave blank to use default paths relative to the program folder.\n\n'
   content += `ytdlp=${merged.ytdlp}\n`
   content += `ffmpeg-bin=${merged['ffmpeg-bin']}\n`

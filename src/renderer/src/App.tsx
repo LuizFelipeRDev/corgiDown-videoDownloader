@@ -68,6 +68,7 @@ export default function App() {
   const [destino, setDestino] = useState('')
   const [meta, setMeta] = useState<Meta | null>(null)
   const [loadingMeta, setLoadingMeta] = useState(false)
+  const [metaError, setMetaError] = useState('')
   const urlRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout>>()
   const loadedRef = useRef(false)
@@ -103,17 +104,27 @@ export default function App() {
   // Auto-fetch metadata when URL changes
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current)
-    if (!url.includes('youtube.com') && !url.includes('youtu.be')) {
+    if (!url.trim()) {
       setMeta(null)
+      setMetaError('')
       return
     }
     setLoadingMeta(true)
     setMeta(null)
+    setMetaError('')
     debounceRef.current = setTimeout(async () => {
       try {
         const m = await window.api.fetchMetadata(url.trim())
-        if (m && !m.error) setMeta(m)
-      } catch { }
+        if (m && !m.error) {
+          setMeta(m)
+        } else {
+          setMetaError('Nao foi possivel obter as informacoes deste link')
+          setTimeout(() => setMetaError(''), 5000)
+        }
+      } catch {
+        setMetaError('Nao foi possivel obter as informacoes deste link')
+        setTimeout(() => setMetaError(''), 5000)
+      }
       setLoadingMeta(false)
     }, 800)
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current) }
@@ -122,7 +133,7 @@ export default function App() {
   const handlePaste = useCallback(async () => {
     try {
       const text = await navigator.clipboard.readText()
-      if (text && (text.includes('youtube.com') || text.includes('youtu.be'))) {
+      if (text && text.startsWith('http')) {
         setUrl(text)
       }
     } catch { }
@@ -142,7 +153,7 @@ export default function App() {
         quality: tab === 'video' ? videoQ : audioQ
       })
       setStatus('success')
-      setResult(`Salvo em: ${res.via}`)
+      setResult(`Salvo em: ${res.dest}`)
       setTimeout(() => setStatus('idle'), 4000)
     } catch (err: any) {
       setStatus('error')
@@ -174,7 +185,7 @@ export default function App() {
         className="flex items-center justify-between px-3 py-2 bg-rpg-header border-b-4 border-rpg-dark"
         style={{ WebkitAppRegion: 'drag' } as any}
       >
-        <span className="text-[9px] text-rpg-gold font-pixel tracking-wider select-none">YTLUEDOWNLOAD</span>
+        <span className="text-[9px] text-rpg-gold font-pixel tracking-wider select-none">LUEDOWNLOAD</span>
         <div className="flex gap-1.5" style={{ WebkitAppRegion: 'no-drag' } as any}>
           <button onClick={() => window.api.minimizeWindow()}
             className="w-6 h-6 flex items-center justify-center text-[9px] text-rpg-border-light bg-rpg-blue border-2 border-rpg-border hover:bg-rpg-active cursor-pointer">_</button>
@@ -236,7 +247,9 @@ export default function App() {
                   <span className="text-[8px] font-pixel text-rpg-muted">AUTOR: <span className="text-rpg-border-light">—</span></span>
                 </div>
               </div>
-              <span className="text-[7px] font-pixel text-rpg-muted">► Cole um link do YouTube para ver as informacoes</span>
+              <span className={`text-[7px] font-pixel ${metaError ? 'text-yellow-400' : 'text-rpg-muted'}`}>
+                ► {metaError || 'Cole um link para ver as informacoes'}
+              </span>
             </div>
           )}
 
@@ -296,7 +309,7 @@ export default function App() {
 
         {/* Result / Error */}
         {status === 'success' && result && <div className="text-center text-[8px] font-pixel text-green-400">{result}</div>}
-        {status === 'error' && error && <div className="text-center text-[8px] font-pixel text-red-400 leading-relaxed">{error}</div>}
+        {status === 'error' && error && <div className="text-center text-[8px] font-pixel text-red-400 leading-relaxed whitespace-pre-line">{error}</div>}
 
       </main>
 

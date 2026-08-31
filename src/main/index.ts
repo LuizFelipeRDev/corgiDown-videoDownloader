@@ -24,7 +24,7 @@ function createWindow() {
       sandbox: false
     },
     icon: path.join(baseDir(), 'assets', 'ytluedownload.ico'),
-    title: 'YtLueDownload'
+    title: 'LueDownload'
   })
 
   if (process.env.ELECTRON_RENDERER_URL) {
