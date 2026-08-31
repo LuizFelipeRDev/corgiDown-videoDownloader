@@ -11,7 +11,9 @@ const DEFAULTS = {
   destino: '',
   tab: 'video',
   'video-quality': '720p',
-  'music-quality': '192'
+  'music-quality': '192',
+  'download-playlist': 'false',
+  'cover-media': 'false'
 }
 
 export function readConfig() {
@@ -46,6 +48,8 @@ export function writeConfig(patch) {
   content += `tab=${merged.tab}\n`
   content += `video-quality=${merged['video-quality']}\n`
   content += `music-quality=${merged['music-quality']}\n`
+  content += `download-playlist=${merged['download-playlist']}\n`
+  content += `cover-media=${merged['cover-media']}\n`
   fs.writeFileSync(CONFIG_FILE(), content, 'utf-8')
   return merged
 }

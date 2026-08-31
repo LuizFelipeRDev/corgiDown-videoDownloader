@@ -66,9 +66,16 @@ export default function App() {
   const [error, setError] = useState('')
   const [showSettings, setShowSettings] = useState(false)
   const [destino, setDestino] = useState('')
+  const [downloadPlaylist, setDownloadPlaylist] = useState(false)
+  const [coverMedia, setCoverMedia] = useState(false)
   const [meta, setMeta] = useState<Meta | null>(null)
   const [loadingMeta, setLoadingMeta] = useState(false)
   const [metaError, setMetaError] = useState('')
+  const [playlistInfo, setPlaylistInfo] = useState<{ playlistName?: string; current?: number; total?: number; filename?: string } | null>(null)
+  const [trackMeta, setTrackMeta] = useState<{ title: string; artist: string; duration: number; view_count: number; upload_date: string } | null>(null)
+  const [playlistTracks, setPlaylistTracks] = useState<Array<{ title: string; artist: string; duration: number; view_count: number; upload_date: string }>>([])
+  const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration: number; view_count: number; upload_date: string }>>([])
+  const currentTrackRef = useRef<number>(0)
   const urlRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout>>()
   const loadedRef = useRef(false)
@@ -79,11 +86,68 @@ export default function App() {
       if (cfg.tab === 'video' || cfg.tab === 'music') setTab(cfg.tab)
       if (cfg['video-quality']) setVideoQ(cfg['video-quality'])
       if (cfg['music-quality']) setAudioQ(cfg['music-quality'])
+      if (cfg['download-playlist'] === 'true') setDownloadPlaylist(true)
+      if (cfg['cover-media'] === 'true') setCoverMedia(true)
       loadedRef.current = true
     })
     const unsub1 = window.api.onProgress((p) => {
       setPercent(p.percent)
       const line = p.line.toLowerCase()
+      if (p.playlist) {
+        console.log('[frontend playlist]', JSON.stringify(p.playlist))
+        if (p.playlist.type === 'playlist_start') {
+          setPlaylistInfo({ playlistName: p.playlist.playlistName })
+        } else if (p.playlist.type === 'playlist_progress') {
+          setPlaylistInfo(prev => ({ ...prev, current: p.playlist!.current, total: p.playlist!.total }))
+          setStatus('downloading')
+          const idx = (p.playlist!.current || 1) - 1
+          currentTrackRef.current = idx
+          if (playlistTracksRef.current.length > idx) {
+            setTrackMeta(playlistTracksRef.current[idx])
+          } else {
+            setTrackMeta(null)
+          }
+        } else if (p.playlist.type === 'title') {
+          setPlaylistInfo(prev => ({ ...prev, title: p.playlist!.title }))
+          const pre = playlistTracksRef.current[currentTrackRef.current]
+          setTrackMeta(prev => ({
+            title: p.playlist!.title || '',
+            artist: prev?.artist || pre?.artist || '',
+            duration: prev?.duration || pre?.duration || 0,
+            view_count: prev?.view_count || pre?.view_count || 0,
+            upload_date: prev?.upload_date || pre?.upload_date || ''
+          }))
+        } else if (p.playlist.type === 'artist') {
+          setPlaylistInfo(prev => ({ ...prev, artist: p.playlist!.artist }))
+          setTrackMeta(prev => ({
+            title: prev?.title || '',
+            artist: p.playlist!.artist || '',
+            duration: prev?.duration || 0,
+            view_count: prev?.view_count || 0,
+            upload_date: prev?.upload_date || ''
+          }))
+        } else if (p.playlist.type === 'downloading' || p.playlist.type === 'merging') {
+          setPlaylistInfo(prev => ({ ...prev, filename: p.playlist!.filename, title: p.playlist!.title || undefined, artist: undefined }))
+          if (p.playlist!.title) {
+            const pre = playlistTracksRef.current[currentTrackRef.current]
+            setTrackMeta(prev => ({
+              title: p.playlist!.title || '',
+              artist: prev?.artist || pre?.artist || '',
+              duration: prev?.duration || pre?.duration || 0,
+              view_count: prev?.view_count || pre?.view_count || 0,
+              upload_date: prev?.upload_date || pre?.upload_date || ''
+            }))
+          }
+        } else if (p.playlist.type === 'converting') {
+          setPlaylistInfo(prev => ({ ...prev, filename: prev?.filename }))
+        } else if (p.playlist.type === 'track_metadata') {
+          setTrackMeta({ title: p.playlist!.title || '', artist: p.playlist!.artist || '', duration: p.playlist!.duration || 0, view_count: p.playlist!.view_count || 0, upload_date: p.playlist!.upload_date || '' })
+        } else if (p.playlist.type === 'playlist_metadata') {
+          const tracks = p.playlist!.tracks || []
+          setPlaylistTracks(tracks)
+          playlistTracksRef.current = tracks
+        }
+      }
       if (line.includes('converting') || line.includes('extract') || line.includes('metadata') || line.includes('thumbnail')) {
         setStatus('converting')
       } else if (line.includes('%')) {
@@ -98,8 +162,8 @@ export default function App() {
 
   useEffect(() => {
     if (!loadedRef.current) return
-    window.api.setConfig({ tab, 'video-quality': videoQ, 'music-quality': audioQ })
-  }, [tab, videoQ, audioQ])
+    window.api.setConfig({ tab, 'video-quality': videoQ, 'music-quality': audioQ, 'download-playlist': String(downloadPlaylist), 'cover-media': String(coverMedia) })
+  }, [tab, videoQ, audioQ, downloadPlaylist, coverMedia])
 
   // Auto-fetch metadata when URL changes
   useEffect(() => {
@@ -146,6 +210,11 @@ export default function App() {
     setError('')
     setResult('')
     setBrowser('')
+    setPlaylistInfo(null)
+    setTrackMeta(null)
+    setPlaylistTracks([])
+    playlistTracksRef.current = []
+    currentTrackRef.current = 0
     try {
       const res = await window.api.runDownload({
         url: url.trim(),
@@ -212,8 +281,12 @@ export default function App() {
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
             <label className="text-[9px] font-pixel text-rpg-gold uppercase tracking-wider">Link</label>
-            <button onClick={handlePaste} disabled={isActive}
-              className="text-[7px] font-pixel text-rpg-muted hover:text-rpg-gold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed">[ COLAR ]</button>
+            <div className="flex gap-2">
+              <button onClick={handlePaste} disabled={isActive}
+                className="text-[7px] font-pixel text-rpg-muted hover:text-rpg-gold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed">[ COLAR ]</button>
+              <button onClick={() => { setUrl(''); setMeta(null); setMetaError(''); urlRef.current?.focus() }} disabled={isActive || !url.trim()}
+                className="text-[7px] font-pixel text-rpg-muted hover:text-rpg-gold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed">[ LIMPAR ]</button>
+            </div>
           </div>
           <input ref={urlRef} type="url" value={url} onChange={(e) => setUrl(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && !isActive && handleDownload()}
@@ -253,7 +326,7 @@ export default function App() {
             </div>
           )}
 
-          {!loadingMeta && meta && (
+          {!loadingMeta && meta && !(playlistInfo?.current && trackMeta) && (
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center gap-2.5">
                 <div className="w-14 h-14 bg-rpg-blue border-2 border-rpg-border flex items-center justify-center text-rpg-muted text-[18px]">♪</div>
@@ -273,6 +346,30 @@ export default function App() {
                 )}
                 {meta.upload_date && (
                   <span className="text-[7px] font-pixel text-rpg-muted">DATA: <span className="text-rpg-border-light">{formatDate(meta.upload_date)}</span></span>
+                )}
+              </div>
+            </div>
+          )}
+          {!loadingMeta && playlistInfo?.current && trackMeta && (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-14 h-14 bg-rpg-blue border-2 border-rpg-border flex items-center justify-center text-rpg-muted text-[18px]">♪</div>
+                <div className="flex flex-col gap-1 flex-1 min-w-0">
+                  <span className="text-[8px] font-pixel text-rpg-gold">TITULO:</span>
+                  <span className="text-[8px] font-pixel text-white truncate" title={trackMeta.title}>{trackMeta.title || '—'}</span>
+                  <span className="text-[8px] font-pixel text-rpg-gold">AUTOR:</span>
+                  <span className="text-[8px] font-pixel text-white truncate" title={trackMeta.artist}>{trackMeta.artist || '—'}</span>
+                </div>
+              </div>
+              <div className="flex gap-3 flex-wrap">
+                {trackMeta.duration > 0 && (
+                  <span className="text-[7px] font-pixel text-rpg-muted">DURACAO: <span className="text-rpg-border-light">{formatDuration(trackMeta.duration)}</span></span>
+                )}
+                {trackMeta.view_count > 0 && (
+                  <span className="text-[7px] font-pixel text-rpg-muted">VIEWS: <span className="text-rpg-border-light">{formatViews(trackMeta.view_count)}</span></span>
+                )}
+                {trackMeta.upload_date && (
+                  <span className="text-[7px] font-pixel text-rpg-muted">DATA: <span className="text-rpg-border-light">{formatDate(trackMeta.upload_date)}</span></span>
                 )}
               </div>
             </div>
@@ -303,7 +400,7 @@ export default function App() {
               cursor-pointer shadow-[5px_5px_0_#070b24] hover:bg-[#405bb4] hover:text-rpg-gold
               active:translate-x-[3px] active:translate-y-[3px] active:shadow-[2px_2px_0_#070b24]
               disabled:opacity-50 disabled:cursor-not-allowed transition-all">
-            {isActive ? `${status === 'converting' ? 'CONVERTENDO...' : browser || 'BAIXANDO...'}` : '▶ DOWNLOAD'}
+            {isActive ? `${status === 'converting' ? 'CONVERTENDO...' : playlistInfo?.current ? `[${playlistInfo.current}/${playlistInfo.total}]` : browser || 'BAIXANDO...'}` : '▶ DOWNLOAD'}
           </button>
         </div>
 
@@ -320,6 +417,7 @@ export default function App() {
             <div className="flex items-center justify-between mb-1">
               <span className="text-[7px] font-pixel text-rpg-muted">
                 {status === 'converting' ? '► Convertendo e finalizando...' :
+                 playlistInfo?.current ? '►' :
                  status === 'downloading' && percent !== null ? `► ${browser} — ${Math.round(percent)}%` :
                  status === 'success' ? '► Concluido!' :
                  status === 'error' ? '► Falhou' : ''}
@@ -328,6 +426,20 @@ export default function App() {
                 <span className="text-[7px] font-pixel text-rpg-gold">{Math.round(percent)}%</span>
               )}
             </div>
+            {playlistInfo?.playlistName && (
+              <div className="text-[7px] font-pixel text-rpg-gold mb-1 truncate flex items-center gap-1.5" title={playlistInfo.playlistName}>
+                <span>► {playlistInfo.playlistName}</span>
+                {playlistInfo?.current && (
+                  <span className="text-rpg-border-light shrink-0">[{playlistInfo.current}/{playlistInfo.total}]</span>
+                )}
+              </div>
+            )}
+            {playlistInfo?.current && (playlistInfo.title || playlistInfo.filename) && (
+              <div className="text-[7px] font-pixel text-white mb-1 truncate">
+                {playlistInfo.title || playlistInfo.filename}
+                {playlistInfo.artist && <span className="text-rpg-muted"> — {playlistInfo.artist}</span>}
+              </div>
+            )}
             <div className="w-full h-2 bg-rpg-dark border-2 border-rpg-border overflow-hidden">
               <div className={`h-full transition-all duration-300 ${status === 'success' ? 'bg-green-500' : status === 'error' ? 'bg-red-500' : 'bg-rpg-gold'}`}
                 style={{ width: `${percent !== null ? Math.min(percent, 100) : (status === 'converting' ? 100 : 0)}%` }} />
@@ -367,6 +479,22 @@ export default function App() {
                       hover:bg-rpg-active hover:border-rpg-gold hover:text-rpg-gold shadow-[3px_3px_0_#080d2d]
                       active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#080d2d] transition-all">ESCOLHER</button>
                 </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <input type="checkbox" id="download-playlist" checked={downloadPlaylist}
+                  onChange={(e) => setDownloadPlaylist(e.target.checked)}
+                  className="w-4 h-4 accent-rpg-gold cursor-pointer" />
+                <label htmlFor="download-playlist" className="text-[9px] font-pixel text-rpg-gold uppercase cursor-pointer select-none">
+                  Baixar playlist completa
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <input type="checkbox" id="cover-media" checked={coverMedia}
+                  onChange={(e) => setCoverMedia(e.target.checked)}
+                  className="w-4 h-4 accent-rpg-gold cursor-pointer" />
+                <label htmlFor="cover-media" className="text-[9px] font-pixel text-rpg-gold uppercase cursor-pointer select-none">
+                  Cover media (thumbnail na capa)
+                </label>
               </div>
             </div>
           </div>

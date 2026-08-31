@@ -15,15 +15,17 @@ const BROWSERS = [
 function baseArgs({ cfg, dest }) {
   const ffmpeg = resolveFfmpegBin(cfg)
   const deno = resolveDeno(cfg)
-  return [
+  const args = [
     '--js-runtimes', `deno:${deno}`,
     '--remote-components', 'ejs:npm',
-    '--no-playlist',
     '--ffmpeg-location', ffmpeg,
-    '--embed-thumbnail',
     '--add-metadata',
     '-o', path.join(dest, '%(title)s.%(ext)s')
   ]
+  if (cfg['download-playlist'] !== 'true') {
+    args.push('--no-playlist')
+  }
+  return args
 }
 
 function typeArgs({ cfg, type, quality }) {
@@ -34,8 +36,11 @@ function typeArgs({ cfg, type, quality }) {
     args.push('--postprocessor-args', 'ffmpeg:-ar 44100')
     args.push('--parse-metadata', 'uploader:%(artist)s')
     args.push('--parse-metadata', 'uploader:%(album_artist)s')
-    args.push('--write-thumbnail')
+    if (cfg['cover-media'] === 'true') {
+      args.push('--write-thumbnail')
+    }
   } else {
+    args.push('--embed-thumbnail')
     const maxHeight = parseInt(quality, 10) || 720
     args.push('-f', `bv*[height<=${maxHeight}]+ba/b[height<=${maxHeight}]/bv*+ba/b/best`, '--merge-output-format', 'mp4')
   }
@@ -48,13 +53,22 @@ function runOnce(ytdlp, cliArgs, onProgress) {
     let stderrOutput = ''
 
     child.stdout.on('data', (d) => {
-      const line = d.toString()
-      onProgress && onProgress({ percent: readPercent(line), line })
+      const lines = d.toString().split(/\r?\n/).filter(Boolean)
+      for (const line of lines) {
+        const playlistInfo = parsePlaylistProgress(line)
+        if (playlistInfo) console.log('[parse]', playlistInfo.type, JSON.stringify(playlistInfo))
+        onProgress && onProgress({ percent: readPercent(line), line, playlist: playlistInfo })
+      }
     })
     child.stderr.on('data', (d) => {
-      const line = d.toString()
-      stderrOutput += line
-      onProgress && onProgress({ percent: null, line })
+      const chunk = d.toString()
+      stderrOutput += chunk
+      const lines = chunk.split(/\r?\n/).filter(Boolean)
+      for (const line of lines) {
+        const playlistInfo = parsePlaylistProgress(line)
+        if (playlistInfo) console.log('[parse]', playlistInfo.type, JSON.stringify(playlistInfo))
+        onProgress && onProgress({ percent: readPercent(line), line, playlist: playlistInfo })
+      }
     })
     child.on('error', (err) => reject(err))
     child.on('close', (code) => {
@@ -67,50 +81,133 @@ function runOnce(ytdlp, cliArgs, onProgress) {
   })
 }
 
+function parsePlaylistProgress(line) {
+  const playlistStartMatch = line.match(/Downloading playlist:\s*(.+)/i)
+  if (playlistStartMatch) {
+    return { type: 'playlist_start', playlistName: playlistStartMatch[1].trim() }
+  }
+
+  const progressMatch = line.match(/\[download\]\s+Downloading item\s+(\d+)\s+of\s+(\d+)/i)
+    || line.match(/\[download\]\s+(\d+)\s+of\s+(\d+)/i)
+  if (progressMatch) {
+    return { type: 'playlist_progress', current: parseInt(progressMatch[1]), total: parseInt(progressMatch[2]) }
+  }
+
+  const titleMatch = line.match(/\[youtube\]\s+Title:\s*(.+)/i)
+  if (titleMatch) {
+    return { type: 'title', title: titleMatch[1].trim() }
+  }
+
+  const artistMatch = line.match(/\[youtube\]\s+Artist:\s*(.+)/i) || line.match(/\[download\]\s+Destination:.*?-?\s*(.+?)\s*\./i)
+  if (artistMatch) {
+    return { type: 'artist', artist: artistMatch[1].trim() }
+  }
+
+  const destMatch = line.match(/\[download\]\s+Destination:\s*(.+)/i)
+  if (destMatch) {
+    const filename = path.basename(destMatch[1])
+    const name = path.parse(filename).name
+    return { type: 'downloading', filename: name, title: name }
+  }
+
+  const mergeMatch = line.match(/\[Merger\]\s+Merging formats into\s+\"(.+)\"/i)
+  if (mergeMatch) {
+    const filename = path.basename(mergeMatch[1])
+    const name = path.parse(filename).name
+    return { type: 'merging', filename: name }
+  }
+
+  if (line.includes('[ExtractAudio]') || line.includes('Destination:') && line.includes('.mp3')) {
+    return { type: 'converting' }
+  }
+
+  return null
+}
+
 function readPercent(text) {
   const m = text.match(/(\d+(?:\.\d+)?)%/)
   return m ? parseFloat(m[1]) : null
 }
 
+function normalizeForMatch(s) {
+  return s.toLowerCase().replace(/[\s_\-.,;:!?()[\]{}'"\\/]+/g, ' ').trim()
+}
+
 async function cropAndEmbedThumbnail(dest, ffmpegPath) {
   try {
     if (!fs.existsSync(ffmpegPath)) {
-      console.error('ffmpeg nao encontrado:', ffmpegPath)
+      console.error('[thumb] ffmpeg nao encontrado:', ffmpegPath)
       return
     }
 
     const files = fs.readdirSync(dest)
-    const mp3Files = files.filter(f => f.endsWith('.mp3'))
-    const thumbFiles = files.filter(f => /\.(jpg|jpeg|webp|png)$/i.test(f))
+    const mp3Files = files.filter(f => f.endsWith('.mp3') && !f.startsWith('__'))
+    const imageFiles = files.filter(f => /\.(jpg|jpeg|webp|png|gif|tiff|bmp)$/i.test(f) && !f.startsWith('__'))
 
-    if (mp3Files.length === 0 || thumbFiles.length === 0) return
+    console.log('[thumb] MP3s:', mp3Files.length, '| Images:', imageFiles.length)
+    console.log('[thumb] MP3 nomes:', mp3Files)
+    console.log('[thumb] Image nomes:', imageFiles)
 
-    const mp3 = mp3Files.sort().pop()
-    const mp3Base = path.parse(mp3).name
-    const mp3Path = path.join(dest, mp3)
+    if (mp3Files.length === 0 || imageFiles.length === 0) return
 
-    const thumb = thumbFiles.find(t => {
-      const name = path.parse(t).name
-      return name.startsWith(mp3Base)
-    })
-    if (!thumb) return
+    const usedImages = new Set()
 
-    const thumbPath = path.join(dest, thumb)
-    const croppedPath = path.join(dest, '__cropped_thumb.jpg')
-    const tmpMp3 = path.join(dest, '__tmp_embed.mp3')
+    for (const mp3 of mp3Files) {
+      const mp3Base = path.parse(mp3).name
+      const mp3Path = path.join(dest, mp3)
+      const mp3Norm = normalizeForMatch(mp3Base)
 
-    const { stdout: cropOut, stderr: cropErr } = await execFileAsync(ffmpegPath, [
+      const thumb = imageFiles.find(t => {
+        if (usedImages.has(t)) return false
+        const name = path.parse(t).name
+        const nameNorm = normalizeForMatch(name)
+        return nameNorm === mp3Norm || nameNorm.startsWith(mp3Norm) || mp3Norm.startsWith(nameNorm)
+      })
+
+      if (!thumb) {
+        console.log('[thumb] Sem thumbnail para:', mp3Base, '| mp3Norm:', mp3Norm)
+        continue
+      }
+
+      usedImages.add(thumb)
+      console.log('[thumb] Processando:', mp3Base, '<-', thumb)
+      await processThumbnail(dest, ffmpegPath, mp3Path, mp3Base, thumb)
+    }
+  } catch (err) {
+    console.error('[thumb] Erro geral:', err.message, err.stderr)
+  }
+}
+
+async function processThumbnail(dest, ffmpegPath, mp3Path, mp3Base, thumb) {
+  const thumbPath = path.join(dest, thumb)
+  const safeName = mp3Base.replace(/[^\w.-]/g, '_').slice(0, 60)
+  const croppedPath = path.join(dest, `__cropped_${safeName}.jpg`)
+  const tmpMp3 = path.join(dest, `__tmp_${safeName}.mp3`)
+
+  const mp3SizeBefore = fs.statSync(mp3Path).size
+  console.log('[thumb] MP3 original:', mp3SizeBefore, 'bytes')
+
+  console.log('[thumb] Cortando thumbnail:', thumb)
+  try {
+    await execFileAsync(ffmpegPath, [
       '-y', '-i', thumbPath,
       '-vf', 'crop=min(iw\\,ih):min(iw\\,ih):(iw-min(iw\\,ih))/2:(ih-min(iw\\,ih))/2',
       croppedPath
     ])
+  } catch (cropErr) {
+    console.error('[thumb] Erro no crop:', cropErr.stderr?.slice(0, 300))
+    return
+  }
 
-    if (!fs.existsSync(croppedPath)) {
-      console.error('Falha ao cortar thumbnail:', cropErr)
-      return
-    }
+  if (!fs.existsSync(croppedPath) || fs.statSync(croppedPath).size === 0) {
+    console.error('[thumb] Arquivo cortado invalido')
+    return
+  }
+  console.log('[thumb] Crop OK:', fs.statSync(croppedPath).size, 'bytes')
 
-    const { stdout: embedOut, stderr: embedErr } = await execFileAsync(ffmpegPath, [
+  console.log('[thumb] Embutindo thumbnail no MP3...')
+  try {
+    await execFileAsync(ffmpegPath, [
       '-y', '-i', mp3Path, '-i', croppedPath,
       '-map', '0:a', '-map', '1:0',
       '-c:a', 'copy',
@@ -119,18 +216,58 @@ async function cropAndEmbedThumbnail(dest, ffmpegPath) {
       '-metadata:s:v', 'comment=Cover (front)',
       tmpMp3
     ])
-
-    if (!fs.existsSync(tmpMp3)) {
-      console.error('Falha ao embutir thumbnail:', embedErr)
-      return
-    }
-
-    fs.renameSync(tmpMp3, mp3Path)
-    try { fs.unlinkSync(croppedPath) } catch {}
-    try { fs.unlinkSync(thumbPath) } catch {}
-  } catch (err) {
-    console.error('Erro ao processar thumbnail:', err.message, err.stderr)
+  } catch (embedErr) {
+    console.error('[thumb] Erro no embed:', embedErr.stderr?.slice(0, 300))
+    return
   }
+
+  if (!fs.existsSync(tmpMp3) || fs.statSync(tmpMp3).size === 0) {
+    console.error('[thumb] MP3 temporario invalido')
+    return
+  }
+
+  const tmpSize = fs.statSync(tmpMp3).size
+  console.log('[thumb] MP3 com cover:', tmpSize, 'bytes')
+
+  try { fs.unlinkSync(mp3Path) } catch {}
+  fs.copyFileSync(tmpMp3, mp3Path)
+  const mp3SizeAfter = fs.statSync(mp3Path).size
+  console.log('[thumb] MP3 final salvo:', mp3SizeAfter, 'bytes (diferenca:', mp3SizeAfter - mp3SizeBefore, 'bytes)')
+
+  try { fs.unlinkSync(tmpMp3) } catch {}
+  try { fs.unlinkSync(croppedPath) } catch {}
+  try { fs.unlinkSync(thumbPath) } catch {}
+  console.log('[thumb] Residuos removidos')
+}
+
+async function preFetchPlaylistMetadata(ytdlp, url, browser) {
+  return new Promise((resolve) => {
+    const cliArgs = ['--flat-playlist', '--dump-json', url]
+    if (browser) cliArgs.unshift('--cookies-from-browser', browser.id)
+    const child = spawn(ytdlp, cliArgs, { windowsHide: true })
+    let output = ''
+    child.stdout.on('data', (d) => { output += d.toString() })
+    child.stderr.on('data', () => {})
+    child.on('error', () => resolve([]))
+    child.on('close', (code) => {
+      if (code !== 0) return resolve([])
+      const tracks = []
+      const lines = output.split('\n').filter(Boolean)
+      for (const line of lines) {
+        try {
+          const json = JSON.parse(line)
+          tracks.push({
+            title: json.title || '',
+            artist: json.artist || json.uploader || '',
+            duration: json.duration || 0,
+            view_count: json.view_count || 0,
+            upload_date: json.upload_date || ''
+          })
+        } catch {}
+      }
+      resolve(tracks)
+    })
+  })
 }
 
 export default async function download({ cfg, url, type, quality, onProgress, onBrowser }) {
@@ -147,6 +284,16 @@ export default async function download({ cfg, url, type, quality, onProgress, on
 
   let lastError = null
 
+  if (cfg['download-playlist'] === 'true') {
+    for (const browser of attempts) {
+      const metadata = await preFetchPlaylistMetadata(ytdlp, url, browser)
+      if (metadata.length > 0) {
+        onProgress && onProgress({ percent: null, line: '', playlist: { type: 'playlist_metadata', tracks: metadata } })
+        break
+      }
+    }
+  }
+
   for (const browser of attempts) {
     const label = browser ? browser.label : 'Sem cookies'
     onBrowser && onBrowser(label)
@@ -158,7 +305,7 @@ export default async function download({ cfg, url, type, quality, onProgress, on
 
     try {
       await runOnce(ytdlp, cliArgs, onProgress)
-      if (type === 'music') {
+      if (type === 'music' && cfg['cover-media'] === 'true') {
         const ffmpegDir = resolveFfmpegBin(cfg)
         const ffmpegExe = path.join(ffmpegDir, 'ffmpeg.exe')
         await cropAndEmbedThumbnail(dest, ffmpegExe)
