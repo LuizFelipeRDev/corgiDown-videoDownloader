@@ -140,3 +140,6 @@ yt_dlp_ejs/
 
 #production
 /docs
+
+# Portable zip
+*.zip
