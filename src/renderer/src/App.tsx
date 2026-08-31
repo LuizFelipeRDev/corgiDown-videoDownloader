@@ -1,0 +1,364 @@
+import { useState, useEffect, useRef, useCallback } from 'react'
+
+declare global {
+  interface Window {
+    api: {
+      getConfig: () => Promise<Record<string, string>>
+      setConfig: (p: Record<string, string>) => Promise<void>
+      pickDestino: () => Promise<string | null>
+      runDownload: (o: { url: string; type: string; quality: string }) => Promise<{ dest: string; via: string }>
+      onProgress: (cb: (p: { percent: number | null; line: string }) => void) => () => void
+      onBrowser: (cb: (label: string) => void) => () => void
+      closeWindow: () => Promise<void>
+      minimizeWindow: () => Promise<void>
+      openFolder: (p?: string) => Promise<void>
+      fetchMetadata: (url: string) => Promise<{
+        title: string; artist: string; thumbnail: string;
+        duration: number; description: string; view_count: number;
+        upload_date: string; error?: string
+      }>
+    }
+  }
+}
+
+type TabType = 'video' | 'music'
+type Status = 'idle' | 'converting' | 'downloading' | 'success' | 'error'
+
+const VIDEO_QUALITIES = ['480p', '720p', '1080p']
+const AUDIO_QUALITIES = ['192', '256', '320']
+
+function formatDuration(s: number) {
+  if (!s) return ''
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const sec = s % 60
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+  return `${m}:${String(sec).padStart(2, '0')}`
+}
+
+function formatViews(n: number) {
+  if (!n) return ''
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M views`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K views`
+  return `${n} views`
+}
+
+function formatDate(d: string) {
+  if (!d || d.length < 8) return ''
+  return `${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}`
+}
+
+interface Meta {
+  title: string; artist: string; thumbnail: string;
+  duration: number; description: string; view_count: number;
+  upload_date: string
+}
+
+export default function App() {
+  const [tab, setTab] = useState<TabType>('video')
+  const [url, setUrl] = useState('')
+  const [videoQ, setVideoQ] = useState('720p')
+  const [audioQ, setAudioQ] = useState('192')
+  const [status, setStatus] = useState<Status>('idle')
+  const [browser, setBrowser] = useState('')
+  const [percent, setPercent] = useState<number | null>(null)
+  const [result, setResult] = useState('')
+  const [error, setError] = useState('')
+  const [showSettings, setShowSettings] = useState(false)
+  const [destino, setDestino] = useState('')
+  const [meta, setMeta] = useState<Meta | null>(null)
+  const [loadingMeta, setLoadingMeta] = useState(false)
+  const urlRef = useRef<HTMLInputElement>(null)
+  const debounceRef = useRef<ReturnType<typeof setTimeout>>()
+  const loadedRef = useRef(false)
+
+  useEffect(() => {
+    window.api.getConfig().then((cfg) => {
+      setDestino(cfg.destino || '')
+      if (cfg.tab === 'video' || cfg.tab === 'music') setTab(cfg.tab)
+      if (cfg['video-quality']) setVideoQ(cfg['video-quality'])
+      if (cfg['music-quality']) setAudioQ(cfg['music-quality'])
+      loadedRef.current = true
+    })
+    const unsub1 = window.api.onProgress((p) => {
+      setPercent(p.percent)
+      const line = p.line.toLowerCase()
+      if (line.includes('converting') || line.includes('extract') || line.includes('metadata') || line.includes('thumbnail')) {
+        setStatus('converting')
+      } else if (line.includes('%')) {
+        setStatus('downloading')
+      }
+    })
+    const unsub2 = window.api.onBrowser((b) => setBrowser(b))
+    return () => { unsub1(); unsub2() }
+  }, [])
+
+  useEffect(() => { urlRef.current?.focus() }, [tab])
+
+  useEffect(() => {
+    if (!loadedRef.current) return
+    window.api.setConfig({ tab, 'video-quality': videoQ, 'music-quality': audioQ })
+  }, [tab, videoQ, audioQ])
+
+  // Auto-fetch metadata when URL changes
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+    if (!url.includes('youtube.com') && !url.includes('youtu.be')) {
+      setMeta(null)
+      return
+    }
+    setLoadingMeta(true)
+    setMeta(null)
+    debounceRef.current = setTimeout(async () => {
+      try {
+        const m = await window.api.fetchMetadata(url.trim())
+        if (m && !m.error) setMeta(m)
+      } catch { }
+      setLoadingMeta(false)
+    }, 800)
+    return () => { if (debounceRef.current) clearTimeout(debounceRef.current) }
+  }, [url])
+
+  const handlePaste = useCallback(async () => {
+    try {
+      const text = await navigator.clipboard.readText()
+      if (text && (text.includes('youtube.com') || text.includes('youtu.be'))) {
+        setUrl(text)
+      }
+    } catch { }
+  }, [])
+
+  async function handleDownload() {
+    if (!url.trim()) return
+    setStatus('downloading')
+    setPercent(null)
+    setError('')
+    setResult('')
+    setBrowser('')
+    try {
+      const res = await window.api.runDownload({
+        url: url.trim(),
+        type: tab,
+        quality: tab === 'video' ? videoQ : audioQ
+      })
+      setStatus('success')
+      setResult(`Salvo em: ${res.via}`)
+      setTimeout(() => setStatus('idle'), 4000)
+    } catch (err: any) {
+      setStatus('error')
+      setError(err.message || 'Erro desconhecido')
+      setTimeout(() => setStatus('idle'), 6000)
+    } finally {
+      setPercent(null)
+    }
+  }
+
+  async function handlePickDestino() {
+    const picked = await window.api.pickDestino()
+    if (picked) setDestino(picked)
+  }
+
+  const qualities = tab === 'video' ? VIDEO_QUALITIES : AUDIO_QUALITIES
+  const unit = tab === 'video' ? '' : ' kbps'
+  const selectedQ = tab === 'video' ? videoQ : audioQ
+  const setSelectedQ = tab === 'video' ? setVideoQ : setAudioQ
+
+  const isActive = status === 'downloading' || status === 'converting'
+  const showProgress = status !== 'idle'
+
+  return (
+    <div className="flex flex-col h-screen bg-rpg-dark">
+
+      {/* Title bar */}
+      <div
+        className="flex items-center justify-between px-3 py-2 bg-rpg-header border-b-4 border-rpg-dark"
+        style={{ WebkitAppRegion: 'drag' } as any}
+      >
+        <span className="text-[9px] text-rpg-gold font-pixel tracking-wider select-none">YTLUEDOWNLOAD</span>
+        <div className="flex gap-1.5" style={{ WebkitAppRegion: 'no-drag' } as any}>
+          <button onClick={() => window.api.minimizeWindow()}
+            className="w-6 h-6 flex items-center justify-center text-[9px] text-rpg-border-light bg-rpg-blue border-2 border-rpg-border hover:bg-rpg-active cursor-pointer">_</button>
+          <button onClick={() => window.api.closeWindow()}
+            className="w-6 h-6 flex items-center justify-center text-[9px] text-rpg-border-light bg-rpg-blue border-2 border-rpg-border hover:bg-red-600 cursor-pointer">X</button>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex border-b-4 border-[#050923]">
+        {(['video', 'music'] as TabType[]).map((t) => (
+          <button key={t} onClick={() => { setTab(t); setPercent(null); setStatus('idle') }} disabled={isActive}
+            className={`flex-1 py-2.5 text-[10px] font-pixel border-0 border-r-3 border-[#080d2d] cursor-pointer transition-all duration-80 disabled:opacity-50 disabled:cursor-not-allowed
+              ${tab === t ? 'bg-rpg-active text-rpg-gold' : 'bg-rpg-blue text-rpg-border-light hover:bg-[#30489f] hover:text-white'}`}>
+            {t === 'video' ? 'VIDEO' : 'MUSICA'}
+          </button>
+        ))}
+      </div>
+
+      {/* Content */}
+      <main className="flex-1 p-3 flex flex-col gap-3 overflow-auto">
+
+        {/* Link */}
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between">
+            <label className="text-[9px] font-pixel text-rpg-gold uppercase tracking-wider">Link</label>
+            <button onClick={handlePaste} disabled={isActive}
+              className="text-[7px] font-pixel text-rpg-muted hover:text-rpg-gold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed">[ COLAR ]</button>
+          </div>
+          <input ref={urlRef} type="url" value={url} onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && !isActive && handleDownload()}
+            placeholder="https://..." disabled={isActive}
+            className="w-full px-3 py-2.5 bg-rpg-dark border-3 border-rpg-border text-white font-pixel text-[9px]
+              outline-none placeholder:text-rpg-muted focus:border-rpg-gold focus:shadow-[inset_3px_3px_0_#03061a,0_0_0_2px_#8b75d1]
+              shadow-[inset_3px_3px_0_#03061a] disabled:opacity-50" />
+        </div>
+
+        {/* Metadata panel */}
+        <div className="border-3 border-rpg-border bg-[#0a0f30] p-3 min-h-[90px]">
+          {loadingMeta && (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-12 h-12 bg-rpg-blue border-2 border-rpg-border animate-pulse" />
+                <div className="flex flex-col gap-1.5 flex-1">
+                  <div className="h-2.5 bg-rpg-blue rounded w-3/4 animate-pulse" />
+                  <div className="h-2 bg-rpg-blue rounded w-1/2 animate-pulse" />
+                </div>
+              </div>
+              <span className="text-[7px] font-pixel text-rpg-muted">► Buscando informacoes...</span>
+            </div>
+          )}
+
+          {!loadingMeta && !meta && (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-2">
+                <div className="w-12 h-12 bg-rpg-blue border-2 border-rpg-border flex items-center justify-center text-rpg-muted text-[16px]">♪</div>
+                <div className="flex flex-col gap-1.5 flex-1">
+                  <span className="text-[8px] font-pixel text-rpg-muted">TITULO: <span className="text-rpg-border-light">—</span></span>
+                  <span className="text-[8px] font-pixel text-rpg-muted">AUTOR: <span className="text-rpg-border-light">—</span></span>
+                </div>
+              </div>
+              <span className="text-[7px] font-pixel text-rpg-muted">► Cole um link do YouTube para ver as informacoes</span>
+            </div>
+          )}
+
+          {!loadingMeta && meta && (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-14 h-14 bg-rpg-blue border-2 border-rpg-border flex items-center justify-center text-rpg-muted text-[18px]">♪</div>
+                <div className="flex flex-col gap-1 flex-1 min-w-0">
+                  <span className="text-[8px] font-pixel text-rpg-gold">TITULO:</span>
+                  <span className="text-[8px] font-pixel text-white truncate" title={meta.title}>{meta.title || '—'}</span>
+                  <span className="text-[8px] font-pixel text-rpg-gold">AUTOR:</span>
+                  <span className="text-[8px] font-pixel text-white truncate" title={meta.artist}>{meta.artist || '—'}</span>
+                </div>
+              </div>
+              <div className="flex gap-3 flex-wrap">
+                {meta.duration > 0 && (
+                  <span className="text-[7px] font-pixel text-rpg-muted">DURACAO: <span className="text-rpg-border-light">{formatDuration(meta.duration)}</span></span>
+                )}
+                {meta.view_count > 0 && (
+                  <span className="text-[7px] font-pixel text-rpg-muted">VIEWS: <span className="text-rpg-border-light">{formatViews(meta.view_count)}</span></span>
+                )}
+                {meta.upload_date && (
+                  <span className="text-[7px] font-pixel text-rpg-muted">DATA: <span className="text-rpg-border-light">{formatDate(meta.upload_date)}</span></span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Quality */}
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[9px] font-pixel text-rpg-gold uppercase tracking-wider">Qualidade</label>
+          <div className="grid grid-cols-3 gap-2.5">
+            {qualities.map((q) => (
+              <button key={q} onClick={() => setSelectedQ(q)} disabled={isActive}
+                className={`py-2.5 px-2 border-3 font-pixel text-[8px] cursor-pointer transition-all duration-60
+                  ${selectedQ === q
+                    ? 'bg-rpg-active border-rpg-gold text-rpg-gold shadow-[3px_3px_0_#080d2d]'
+                    : 'bg-rpg-blue border-rpg-border text-white hover:bg-[#2f4595] hover:border-rpg-border-light shadow-[3px_3px_0_#080d2d] hover:shadow-none'}
+                  disabled:opacity-50`}>
+                {selectedQ === q && '▶ '}{q}{unit}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Download */}
+        <div className="flex justify-center mt-1">
+          <button onClick={handleDownload} disabled={isActive || !url.trim()}
+            className="min-w-[220px] py-3 px-5 bg-rpg-header border-4 border-rpg-border-light text-white font-pixel text-[10px]
+              cursor-pointer shadow-[5px_5px_0_#070b24] hover:bg-[#405bb4] hover:text-rpg-gold
+              active:translate-x-[3px] active:translate-y-[3px] active:shadow-[2px_2px_0_#070b24]
+              disabled:opacity-50 disabled:cursor-not-allowed transition-all">
+            {isActive ? `${status === 'converting' ? 'CONVERTENDO...' : browser || 'BAIXANDO...'}` : '▶ DOWNLOAD'}
+          </button>
+        </div>
+
+        {/* Result / Error */}
+        {status === 'success' && result && <div className="text-center text-[8px] font-pixel text-green-400">{result}</div>}
+        {status === 'error' && error && <div className="text-center text-[8px] font-pixel text-red-400 leading-relaxed">{error}</div>}
+
+      </main>
+
+      {/* Fixed bottom bar */}
+      <footer className="border-t-4 border-[#050923] bg-rpg-mid">
+        {showProgress && (
+          <div className="px-3 pt-2 pb-1">
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-[7px] font-pixel text-rpg-muted">
+                {status === 'converting' ? '► Convertendo e finalizando...' :
+                 status === 'downloading' && percent !== null ? `► ${browser} — ${Math.round(percent)}%` :
+                 status === 'success' ? '► Concluido!' :
+                 status === 'error' ? '► Falhou' : ''}
+              </span>
+              {percent !== null && status === 'downloading' && (
+                <span className="text-[7px] font-pixel text-rpg-gold">{Math.round(percent)}%</span>
+              )}
+            </div>
+            <div className="w-full h-2 bg-rpg-dark border-2 border-rpg-border overflow-hidden">
+              <div className={`h-full transition-all duration-300 ${status === 'success' ? 'bg-green-500' : status === 'error' ? 'bg-red-500' : 'bg-rpg-gold'}`}
+                style={{ width: `${percent !== null ? Math.min(percent, 100) : (status === 'converting' ? 100 : 0)}%` }} />
+            </div>
+          </div>
+        )}
+        <div className="flex items-center justify-between px-3 py-2">
+          <span className="text-[7px] font-pixel text-rpg-muted truncate max-w-[280px] flex-1" title={destino || 'Destino nao definido'}>
+            ► {destino || 'Destino nao definido'}
+          </span>
+          <div className="flex gap-1.5">
+            <button onClick={() => window.api.openFolder(destino)} title="Abrir pasta de downloads" disabled={isActive}
+              className="w-7 h-7 flex items-center justify-center bg-rpg-blue border-2 border-rpg-border hover:bg-rpg-active hover:border-rpg-gold cursor-pointer transition-all text-rpg-border-light hover:text-rpg-gold text-[11px] disabled:opacity-50 disabled:cursor-not-allowed">📁</button>
+            <button onClick={() => setShowSettings(true)} title="Configuracoes" disabled={isActive}
+              className="w-7 h-7 flex items-center justify-center bg-rpg-blue border-2 border-rpg-border hover:bg-rpg-active hover:border-rpg-gold cursor-pointer transition-all text-rpg-border-light hover:text-rpg-gold text-[12px] disabled:opacity-50 disabled:cursor-not-allowed">⚙</button>
+          </div>
+        </div>
+      </footer>
+
+      {/* Settings Modal */}
+      {showSettings && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+          <div className="w-[400px] bg-rpg-mid border-4 border-rpg-border-light shadow-[8px_8px_0_#070b24]">
+            <div className="flex items-center justify-between px-3 py-2.5 bg-rpg-header border-b-4 border-[#0b1238]">
+              <span className="text-[10px] font-pixel text-white">CONFIGURACOES</span>
+              <button onClick={() => setShowSettings(false)}
+                className="w-5 h-5 flex items-center justify-center text-[9px] text-rpg-border-light bg-rpg-blue border-2 border-rpg-border hover:bg-red-600 cursor-pointer">X</button>
+            </div>
+            <div className="p-4 flex flex-col gap-3">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[9px] font-pixel text-rpg-gold uppercase">Pasta de Destino</label>
+                <div className="flex gap-2">
+                  <input type="text" value={destino} readOnly
+                    className="flex-1 px-2.5 py-2 bg-rpg-dark border-3 border-rpg-border text-white font-pixel text-[8px] outline-none shadow-[inset_3px_3px_0_#03061a]" />
+                  <button onClick={handlePickDestino}
+                    className="px-3 py-2 bg-rpg-blue border-3 border-rpg-border text-white font-pixel text-[8px] cursor-pointer
+                      hover:bg-rpg-active hover:border-rpg-gold hover:text-rpg-gold shadow-[3px_3px_0_#080d2d]
+                      active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#080d2d] transition-all">ESCOLHER</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

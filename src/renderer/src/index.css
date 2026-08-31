@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: 'Press Start 2P';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('https://fonts.gstatic.com/s/pressstart2p/v15/e3t4euO8T-267oIAQAu6jDQyK3nVivM.woff2') format('woff2');
+}
+
+@theme {
+  --color-rpg-dark: #080e2c;
+  --color-rpg-mid: #101b4d;
+  --color-rpg-blue: #17245e;
+  --color-rpg-header: #263b8f;
+  --color-rpg-active: #3b55ae;
+  --color-rpg-border: #7183c7;
+  --color-rpg-border-light: #d8e6ff;
+  --color-rpg-gold: #ffe97a;
+  --color-rpg-text: #ffffff;
+  --color-rpg-muted: #6874a8;
+  --font-pixel: 'Press Start 2P', monospace;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  background-color: var(--color-rpg-dark);
+  color: var(--color-rpg-text);
+  font-family: var(--font-pixel);
+  user-select: none;
+  overflow: hidden;
+}
