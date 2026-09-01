@@ -30,7 +30,8 @@ export function extractMetadata(cfg, url) {
           duration: data.duration || 0,
           description: (data.description || '').slice(0, 120),
           view_count: data.view_count || 0,
-          upload_date: data.upload_date || ''
+          upload_date: data.upload_date || '',
+          filesize: data.filesize || data.filesize_approx || 0
         })
       } catch (e) {
         reject(new Error('Falha ao ler metadados'))

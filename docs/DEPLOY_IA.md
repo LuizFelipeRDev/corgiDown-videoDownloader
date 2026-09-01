@@ -1,97 +1,120 @@
-# Deploy IA Guide
+# Deploy Guide (AI)
 
-Fluxo de deploy automatizado. Leia este arquivo e execute os passos abaixo.
-
----
-
-## Versão Atual
-
-**v1.2.0** - Playlist metadata, cover media, limpar URL
+Quick reference for deploying new versions of LueDownload.
 
 ---
 
-## Próxima Versão
+## Version Update
 
-**v1.3.0** - (definir quando necessário)
+Update `package.json` line 4:
 
----
-
-## Mudanças nesta versão (v1.2.0)
-
-- Feature: Painel de metadata atualiza por faixa durante download de playlist (título, autor, duração, views, data)
-- Feature: Contador [1/2] ao lado do nome da playlist no footer
-- Feature: Pré-busca de metadata da playlist via --flat-playlist --dump-json
-- Feature: Checkbox "Cover media" nas configurações (thumbnail na capa do MP3, desmarcado por padrão)
-- Feature: Botão [LIMPAR] ao lado de [COLAR] para limpar URL
-- Fix: Parser de progresso de playlist compatível com "Downloading item X de Y"
-- Fix: Extração de título a partir de [download] Destination para playlists
-- Fix: Status "Convertendo" reseta para "Downloading" entre faixas da playlist
-- Fix: Matching de thumbnails com normalização de nomes (case-insensitive, ignora especiais)
-- Fix: Temp files únicos por faixa no processamento de thumbnail
-- Melhoria: Removido --print do yt-dlp (causava falha no download)
-
----
-
-## Passos do Deploy
-
-### 1. Build
-
-```powershell
-cd "E:\04-Programas Divesos\yt-dlp-master"
-Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
-Remove-Item -Recurse -Force out -ErrorAction SilentlyContinue
-npm run build
-npx electron-builder --dir
-node tools/dist.js
-Compress-Archive -Path "dist\win-unpacked\*" -DestinationPath "LueDownload-portable.zip" -Force
+```json
+"version": "X.Y.Z"
 ```
 
-> NOTA: O zip fica apenas local para envio na release. Ele já está no `.gitignore`.
+---
 
-### 2. Commit + Tag + Push
+## Build
+
+```powershell
+npm run build
+```
+
+Output: `out/` (main, preload, renderer bundles).
+
+---
+
+## Commit & Push
 
 ```powershell
 git add -A
-git commit -m "feat: v1.x.x - description"
-git tag -a v1.x.x -m "Release v1.x.x"
+git commit -m "feat: vX.Y.Z - <description>"
+git tag -a vX.Y.Z -m "Release vX.Y.Z"
 git push origin main --tags
 ```
 
-### 3. Release GitHub
+---
+
+## GitHub Release
 
 ```powershell
-& "C:\Program Files\GitHub CLI\gh.exe" release create v1.x.x "LueDownload-portable.zip" --title "LueDownload v1.x.x" --notes "Release notes here" --repo "LuizFelipeRDev/yt-lue-download"
+& "C:\Program Files\GitHub CLI\gh.exe" release create vX.Y.Z "<zip-file>" `
+  --title "LueDownload vX.Y.Z" `
+  --notes "<release notes>" `
+  --repo "LuizFelipeRDev/lueDownload"
 ```
 
 ---
 
-## Fluxo Resumido
+## File Structure
 
-1. Ler este arquivo
-2. Me pedir para executar o deploy da versão X
-3. Eu confirmo a versão e mostro o texto do commit
-4. Você confirma
-5. Executo os 3 passos (build → commit/push → release)
+```
+src/
+  main/
+    index.ts          # IPC handlers, app lifecycle
+    config.js         # Config read/write (config.ini)
+    downloader.js     # yt-dlp spawn, download logic
+    metadata.js       # Metadata extraction
+    paths.js          # Path resolution (yt-dlp, ffmpeg, deno)
+  preload/
+    index.ts          # IPC bridge (contextBridge)
+  renderer/
+    src/
+      App.tsx         # Main UI (React + Tailwind)
+config.ini            # User config (auto-generated)
+```
 
 ---
 
-## Arquivos importantes
+## Config Keys
 
-- `src/main/downloader.js` - Lógica de download e processamento de thumbnail
-- `src/main/metadata.js` - Extração de metadados
-- `src/main/paths.js` - Resolução de caminhos (yt-dlp, ffmpeg, deno)
-- `src/renderer/src/App.tsx` - UI principal
-- `package.json` - Versão do projeto
-- `tools/dist.js` - Script de cópia de binários para dist
+| Key | Default | Description |
+|-----|---------|-------------|
+| `download-playlist` | `false` | Download full playlist |
+| `cover-media` | `false` | Embed thumbnail in audio |
+| `show-filesize` | `false` | Fetch per-track filesize (~1-2s extra/track) |
+| `tab` | `video` | Active tab (`video` or `music`) |
+| `video-quality` | `720p` | Video quality |
+| `music-quality` | `192` | Audio bitrate (kbps) |
 
 ---
 
-## Notas
+## Key Behaviors
 
-- Sempre incrementar a versão patch (1.0.0 → 1.0.1) para fixes
-- Sempre incrementar a versão minor (1.0.0 → 1.1.0) para features
-- Sempre incrementar a versão major (1.0.0 → 2.0.0) para breaking changes
-- O zip portátil é gerado em `LueDownload-portable.zip` na raiz
-- O repositório é `LuizFelipeRDev/yt-lue-download`
-- **IMPORTANTE**: O zip NÃO deve ir no repositório Git (peso >100MB). O zip deve estar sempre no `.gitignore` e ir apenas na release do GitHub
-- **IMPORTANTE**: A pasta `docs/` está no `.gitignore`. Para commitar algo dentro dela, usar `git add -f docs/arquivo.ext`. Após o push, o `git rm -r --cached docs/` remove do tracking mas mantém os arquivos no disco
+### Playlist Subfolder
+- `download-playlist=true` + playlist URL -> files go to `dest/<playlist_name>/`
+- Detects playlist name from stderr: `Downloading playlist: <name>`
+- Post-download: moves files from `dest/` to `dest/<playlist_name>/`
+
+### Show Filesize
+- `show-filesize=true` -> fetches individual `--dump-json` per track
+- `show-filesize=false` -> no filesize shown (faster)
+- Flat-playlist dump only returns 1 track for `watch?v=...&list=...` URLs
+- Individual fetch required for accurate filesize per track
+
+### Cookie Fallback
+- Tries Chrome, Firefox, Edge, then no cookies
+- `preFetchPlaylistMetadata` runs before download for track list
+- `runOnce` handles the actual download with cookie rotation on failure
+
+---
+
+## Changelog
+
+### v1.3.0
+- feat: playlist subfolder (files go to `dest/<playlist_name>/`)
+- feat: `show-filesize` config option with per-track metadata fetch
+- feat: tooltip on filesize option warning about delay
+- fix: TAMANHO only shown when show-filesize is enabled
+
+### v1.2.0
+- feat: playlist metadata display
+- feat: cover media (thumbnail embed)
+- feat: limpar URL button
+
+### v1.1.0
+- feat: multiplatform support
+- rename to LueDownload
+
+### v1.0.0
+- Initial release

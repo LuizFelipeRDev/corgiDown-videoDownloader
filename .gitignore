@@ -139,7 +139,8 @@ yt-dlp-plugins
 yt_dlp_ejs/
 
 #production
-/docs
+/docs/*
+!/docs/DEPLOY_IA.md
 
 # Portable zip
 *.zip

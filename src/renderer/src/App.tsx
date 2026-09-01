@@ -43,6 +43,14 @@ function formatViews(n: number) {
   return `${n} views`
 }
 
+function formatFileSize(bytes: number) {
+  if (!bytes || bytes <= 0) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`
+  if (bytes < 1073741824) return `${(bytes / 1048576).toFixed(1)} MB`
+  return `${(bytes / 1073741824).toFixed(2)} GB`
+}
+
 function formatDate(d: string) {
   if (!d || d.length < 8) return ''
   return `${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}`
@@ -51,7 +59,7 @@ function formatDate(d: string) {
 interface Meta {
   title: string; artist: string; thumbnail: string;
   duration: number; description: string; view_count: number;
-  upload_date: string
+  upload_date: string; filesize: number
 }
 
 export default function App() {
@@ -68,13 +76,14 @@ export default function App() {
   const [destino, setDestino] = useState('')
   const [downloadPlaylist, setDownloadPlaylist] = useState(false)
   const [coverMedia, setCoverMedia] = useState(false)
+  const [showFilesize, setShowFilesize] = useState(false)
   const [meta, setMeta] = useState<Meta | null>(null)
   const [loadingMeta, setLoadingMeta] = useState(false)
   const [metaError, setMetaError] = useState('')
   const [playlistInfo, setPlaylistInfo] = useState<{ playlistName?: string; current?: number; total?: number; filename?: string } | null>(null)
-  const [trackMeta, setTrackMeta] = useState<{ title: string; artist: string; duration: number; view_count: number; upload_date: string } | null>(null)
-  const [playlistTracks, setPlaylistTracks] = useState<Array<{ title: string; artist: string; duration: number; view_count: number; upload_date: string }>>([])
-  const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration: number; view_count: number; upload_date: string }>>([])
+const [trackMeta, setTrackMeta] = useState<{ title: string; artist: string; duration: number; view_count: number; upload_date: string; filesize: number } | null>(null)
+const [playlistTracks, setPlaylistTracks] = useState<Array<{ title: string; artist: string; duration: number; view_count: number; upload_date: string; filesize: number }>>([])
+const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration: number; view_count: number; upload_date: string; filesize: number }>>([])
   const currentTrackRef = useRef<number>(0)
   const urlRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout>>()
@@ -88,6 +97,7 @@ export default function App() {
       if (cfg['music-quality']) setAudioQ(cfg['music-quality'])
       if (cfg['download-playlist'] === 'true') setDownloadPlaylist(true)
       if (cfg['cover-media'] === 'true') setCoverMedia(true)
+      if (cfg['show-filesize'] === 'true') setShowFilesize(true)
       loadedRef.current = true
     })
     const unsub1 = window.api.onProgress((p) => {
@@ -115,7 +125,8 @@ export default function App() {
             artist: prev?.artist || pre?.artist || '',
             duration: prev?.duration || pre?.duration || 0,
             view_count: prev?.view_count || pre?.view_count || 0,
-            upload_date: prev?.upload_date || pre?.upload_date || ''
+            upload_date: prev?.upload_date || pre?.upload_date || '',
+            filesize: prev?.filesize || pre?.filesize || 0
           }))
         } else if (p.playlist.type === 'artist') {
           setPlaylistInfo(prev => ({ ...prev, artist: p.playlist!.artist }))
@@ -124,7 +135,8 @@ export default function App() {
             artist: p.playlist!.artist || '',
             duration: prev?.duration || 0,
             view_count: prev?.view_count || 0,
-            upload_date: prev?.upload_date || ''
+            upload_date: prev?.upload_date || '',
+            filesize: prev?.filesize || 0
           }))
         } else if (p.playlist.type === 'downloading' || p.playlist.type === 'merging') {
           setPlaylistInfo(prev => ({ ...prev, filename: p.playlist!.filename, title: p.playlist!.title || undefined, artist: undefined }))
@@ -135,13 +147,14 @@ export default function App() {
               artist: prev?.artist || pre?.artist || '',
               duration: prev?.duration || pre?.duration || 0,
               view_count: prev?.view_count || pre?.view_count || 0,
-              upload_date: prev?.upload_date || pre?.upload_date || ''
+              upload_date: prev?.upload_date || pre?.upload_date || '',
+              filesize: prev?.filesize || pre?.filesize || 0
             }))
           }
         } else if (p.playlist.type === 'converting') {
           setPlaylistInfo(prev => ({ ...prev, filename: prev?.filename }))
         } else if (p.playlist.type === 'track_metadata') {
-          setTrackMeta({ title: p.playlist!.title || '', artist: p.playlist!.artist || '', duration: p.playlist!.duration || 0, view_count: p.playlist!.view_count || 0, upload_date: p.playlist!.upload_date || '' })
+          setTrackMeta({ title: p.playlist!.title || '', artist: p.playlist!.artist || '', duration: p.playlist!.duration || 0, view_count: p.playlist!.view_count || 0, upload_date: p.playlist!.upload_date || '', filesize: p.playlist!.filesize || 0 })
         } else if (p.playlist.type === 'playlist_metadata') {
           const tracks = p.playlist!.tracks || []
           setPlaylistTracks(tracks)
@@ -162,8 +175,8 @@ export default function App() {
 
   useEffect(() => {
     if (!loadedRef.current) return
-    window.api.setConfig({ tab, 'video-quality': videoQ, 'music-quality': audioQ, 'download-playlist': String(downloadPlaylist), 'cover-media': String(coverMedia) })
-  }, [tab, videoQ, audioQ, downloadPlaylist, coverMedia])
+    window.api.setConfig({ tab, 'video-quality': videoQ, 'music-quality': audioQ, 'download-playlist': String(downloadPlaylist), 'cover-media': String(coverMedia), 'show-filesize': String(showFilesize) })
+  }, [tab, videoQ, audioQ, downloadPlaylist, coverMedia, showFilesize])
 
   // Auto-fetch metadata when URL changes
   useEffect(() => {
@@ -347,6 +360,9 @@ export default function App() {
                 {meta.upload_date && (
                   <span className="text-[7px] font-pixel text-rpg-muted">DATA: <span className="text-rpg-border-light">{formatDate(meta.upload_date)}</span></span>
                 )}
+                 {showFilesize && meta.filesize > 0 && (
+                  <span className="text-[7px] font-pixel text-rpg-muted">TAMANHO: <span className="text-rpg-border-light">{formatFileSize(meta.filesize)}</span></span>
+                )}
               </div>
             </div>
           )}
@@ -370,6 +386,9 @@ export default function App() {
                 )}
                 {trackMeta.upload_date && (
                   <span className="text-[7px] font-pixel text-rpg-muted">DATA: <span className="text-rpg-border-light">{formatDate(trackMeta.upload_date)}</span></span>
+                )}
+                {showFilesize && trackMeta.filesize > 0 && (
+                  <span className="text-[7px] font-pixel text-rpg-muted">TAMANHO: <span className="text-rpg-border-light">{formatFileSize(trackMeta.filesize)}</span></span>
                 )}
               </div>
             </div>
@@ -495,6 +514,15 @@ export default function App() {
                 <label htmlFor="cover-media" className="text-[9px] font-pixel text-rpg-gold uppercase cursor-pointer select-none">
                   Cover media (thumbnail na capa)
                 </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <input type="checkbox" id="show-filesize" checked={showFilesize}
+                  onChange={(e) => setShowFilesize(e.target.checked)}
+                  className="w-4 h-4 accent-rpg-gold cursor-pointer" />
+                <label htmlFor="show-filesize" className="text-[9px] font-pixel text-rpg-gold uppercase cursor-pointer select-none">
+                  Mostrar tamanho do arquivo
+                </label>
+                <span className="text-[7px] font-pixel text-rpg-muted cursor-help" title="Quando marcado, busca o tamanho de cada midia individualmente. Pode adicionar 1-2 segundos por musica.">[?]</span>
               </div>
             </div>
           </div>

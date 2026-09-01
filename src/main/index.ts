@@ -73,7 +73,7 @@ app.whenReady().then(() => {
     try {
       return await extractMetadata(cfg, url)
     } catch (err: any) {
-      return { title: '', artist: '', thumbnail: '', duration: 0, description: '', view_count: 0, upload_date: '', error: err.message }
+      return { title: '', artist: '', thumbnail: '', duration: 0, description: '', view_count: 0, upload_date: '', filesize: 0, error: err.message }
     }
   })
 

@@ -13,7 +13,8 @@ const DEFAULTS = {
   'video-quality': '720p',
   'music-quality': '192',
   'download-playlist': 'false',
-  'cover-media': 'false'
+  'cover-media': 'false',
+  'show-filesize': 'false'
 }
 
 export function readConfig() {
@@ -50,6 +51,7 @@ export function writeConfig(patch) {
   content += `music-quality=${merged['music-quality']}\n`
   content += `download-playlist=${merged['download-playlist']}\n`
   content += `cover-media=${merged['cover-media']}\n`
+  content += `show-filesize=${merged['show-filesize']}\n`
   fs.writeFileSync(CONFIG_FILE(), content, 'utf-8')
   return merged
 }

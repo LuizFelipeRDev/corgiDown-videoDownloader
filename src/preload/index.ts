@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld('api', {
   fetchMetadata: (url: string) => ipcRenderer.invoke('metadata:fetch', url),
   runDownload: (opts: { url: string; type: string; quality: string }) =>
     ipcRenderer.invoke('download:run', opts),
-  onProgress: (cb: (p: { percent: number | null; line: string; playlist?: { type: string; playlistName?: string; current?: number; total?: number; filename?: string; title?: string; artist?: string; duration?: number; view_count?: number; upload_date?: string; tracks?: Array<{ title: string; artist: string; duration: number; view_count: number; upload_date: string }> } | null }) => void) => {
+  onProgress: (cb: (p: { percent: number | null; line: string; playlist?: { type: string; playlistName?: string; current?: number; total?: number; filename?: string; title?: string; artist?: string; duration?: number; view_count?: number; upload_date?: string; filesize?: number; tracks?: Array<{ title: string; artist: string; duration: number; view_count: number; upload_date: string; filesize: number }> } | null }) => void) => {
     ipcRenderer.on('download:progress', (_e, p) => cb(p))
     return () => ipcRenderer.removeAllListeners('download:progress')
   },
