@@ -17,10 +17,28 @@ Update `package.json` line 4:
 ## Build
 
 ```powershell
+# 1. Compile + bundle
 npm run build
+
+# 2. Package Electron app
+npx electron-builder --dir
+
+# 3. Copy binaries (yt-dlp, deno, ffmpeg, assets)
+node tools/dist.js
 ```
 
-Output: `out/` (main, preload, renderer bundles).
+Output: `dist/win-unpacked/` (portable app folder).
+
+---
+
+## Portable Zip
+
+```powershell
+$name = "LueDownload-vX.Y.Z"
+Compress-Archive -Path "dist\win-unpacked\*" -DestinationPath "$name.zip" -Force
+```
+
+Output: `LueDownload-vX.Y.Z.zip` (root folder).
 
 ---
 
@@ -38,10 +56,10 @@ git push origin main --tags
 ## GitHub Release
 
 ```powershell
-& "C:\Program Files\GitHub CLI\gh.exe" release create vX.Y.Z "<zip-file>" `
+& "C:\Program Files\GitHub CLI\gh.exe" release create vX.Y.Z "LueDownload-vX.Y.Z.zip" `
   --title "LueDownload vX.Y.Z" `
   --notes "<release notes>" `
-  --repo "LuizFelipeRDev/lueDownload"
+  --repo "LuizFelipeRDev/yt-lue-download"
 ```
 
 ---
