@@ -23,8 +23,8 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: false
     },
-    icon: path.join(baseDir(), 'assets', 'ytluedownload.ico'),
-    title: 'LueDownload'
+    icon: path.join(baseDir(), 'assets', 'corgidown.ico'),
+    title: 'CorgiDown'
   })
 
   if (process.env.ELECTRON_RENDERER_URL) {
@@ -62,6 +62,9 @@ app.whenReady().then(() => {
       url: opts.url,
       type: opts.type,
       quality: opts.quality,
+      audioLanguage: opts.audioLanguage,
+      subtitleLanguage: opts.subtitleLanguage,
+      embedSubs: opts.embedSubs,
       onProgress: (p) => mainWindow?.webContents.send('download:progress', p),
       onBrowser: (b) => mainWindow?.webContents.send('download:browser', b)
     })

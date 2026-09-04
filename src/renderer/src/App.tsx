@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 
 declare global {
   interface Window {
@@ -26,6 +27,18 @@ type Status = 'idle' | 'converting' | 'downloading' | 'success' | 'error'
 
 const VIDEO_QUALITIES = ['480p', '720p', '1080p']
 const AUDIO_QUALITIES = ['192', '256', '320']
+const LANGUAGES = [
+  { value: 'padrao', label: 'Padrao (Original)' },
+  { value: 'pt', label: 'Portugues' },
+  { value: 'en', label: 'English' },
+  { value: 'es', label: 'Espanol' },
+  { value: 'fr', label: 'Francais' },
+  { value: 'de', label: 'Deutsch' },
+  { value: 'it', label: 'Italiano' },
+  { value: 'ja', label: '日本語' },
+  { value: 'ko', label: '한국어' },
+  { value: 'zh', label: '中文' }
+]
 
 function formatDuration(s: number) {
   if (!s) return ''
@@ -77,6 +90,10 @@ export default function App() {
   const [downloadPlaylist, setDownloadPlaylist] = useState(false)
   const [coverMedia, setCoverMedia] = useState(false)
   const [showFilesize, setShowFilesize] = useState(false)
+  const [audioLanguage, setAudioLanguage] = useState('padrao')
+  const [subtitleLanguage, setSubtitleLanguage] = useState('padrao')
+  const [embedSubs, setEmbedSubs] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<'geral' | 'musica' | 'video'>('geral')
   const [meta, setMeta] = useState<Meta | null>(null)
   const [loadingMeta, setLoadingMeta] = useState(false)
   const [metaError, setMetaError] = useState('')
@@ -98,6 +115,9 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
       if (cfg['download-playlist'] === 'true') setDownloadPlaylist(true)
       if (cfg['cover-media'] === 'true') setCoverMedia(true)
       if (cfg['show-filesize'] === 'true') setShowFilesize(true)
+      if (cfg['audio-language']) setAudioLanguage(cfg['audio-language'])
+      if (cfg['subtitle-language']) setSubtitleLanguage(cfg['subtitle-language'])
+      if (cfg['embed-subs'] === 'true') setEmbedSubs(true)
       loadedRef.current = true
     })
     const unsub1 = window.api.onProgress((p) => {
@@ -175,8 +195,8 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
 
   useEffect(() => {
     if (!loadedRef.current) return
-    window.api.setConfig({ tab, 'video-quality': videoQ, 'music-quality': audioQ, 'download-playlist': String(downloadPlaylist), 'cover-media': String(coverMedia), 'show-filesize': String(showFilesize) })
-  }, [tab, videoQ, audioQ, downloadPlaylist, coverMedia, showFilesize])
+    window.api.setConfig({ tab, 'video-quality': videoQ, 'music-quality': audioQ, 'download-playlist': String(downloadPlaylist), 'cover-media': String(coverMedia), 'show-filesize': String(showFilesize), 'audio-language': audioLanguage, 'subtitle-language': subtitleLanguage, 'embed-subs': String(embedSubs) })
+  }, [tab, videoQ, audioQ, downloadPlaylist, coverMedia, showFilesize, audioLanguage, subtitleLanguage, embedSubs])
 
   // Auto-fetch metadata when URL changes
   useEffect(() => {
@@ -232,7 +252,10 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
       const res = await window.api.runDownload({
         url: url.trim(),
         type: tab,
-        quality: tab === 'video' ? videoQ : audioQ
+        quality: tab === 'video' ? videoQ : audioQ,
+        audioLanguage: tab === 'video' ? audioLanguage : 'padrao',
+        subtitleLanguage: tab === 'video' ? subtitleLanguage : 'padrao',
+        embedSubs: tab === 'video' ? embedSubs : false
       })
       setStatus('success')
       setResult(`Salvo em: ${res.dest}`)
@@ -267,7 +290,7 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
         className="flex items-center justify-between px-3 py-2 bg-rpg-header border-b-4 border-rpg-dark"
         style={{ WebkitAppRegion: 'drag' } as any}
       >
-        <span className="text-[9px] text-rpg-gold font-pixel tracking-wider select-none">LUEDOWNLOAD</span>
+        <span className="text-[9px] text-rpg-gold font-pixel tracking-wider select-none">CORGIDOWN</span>
         <div className="flex gap-1.5" style={{ WebkitAppRegion: 'no-drag' } as any}>
           <button onClick={() => window.api.minimizeWindow()}
             className="w-6 h-6 flex items-center justify-center text-[9px] text-rpg-border-light bg-rpg-blue border-2 border-rpg-border hover:bg-rpg-active cursor-pointer">_</button>
@@ -479,54 +502,119 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
       </footer>
 
       {/* Settings Modal */}
-      {showSettings && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-          <div className="w-[400px] bg-rpg-mid border-4 border-rpg-border-light shadow-[8px_8px_0_#070b24]">
+      {showSettings && createPortal(
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setShowSettings(false)}>
+          <div className="w-[400px] bg-rpg-mid border-4 border-rpg-border-light shadow-[8px_8px_0_#070b24] flex flex-col"
+            onClick={(e) => e.stopPropagation()}>
+            {/* Header */}
             <div className="flex items-center justify-between px-3 py-2.5 bg-rpg-header border-b-4 border-[#0b1238]">
               <span className="text-[10px] font-pixel text-white">CONFIGURACOES</span>
               <button onClick={() => setShowSettings(false)}
-                className="w-5 h-5 flex items-center justify-center text-[9px] text-rpg-border-light bg-rpg-blue border-2 border-rpg-border hover:bg-red-600 cursor-pointer">X</button>
+                className="w-7 h-7 flex items-center justify-center text-[10px] text-rpg-border-light bg-rpg-blue border-2 border-rpg-border hover:bg-red-600 cursor-pointer">X</button>
             </div>
-            <div className="p-4 flex flex-col gap-3">
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[9px] font-pixel text-rpg-gold uppercase">Pasta de Destino</label>
-                <div className="flex gap-2">
-                  <input type="text" value={destino} readOnly
-                    className="flex-1 px-2.5 py-2 bg-rpg-dark border-3 border-rpg-border text-white font-pixel text-[8px] outline-none shadow-[inset_3px_3px_0_#03061a]" />
-                  <button onClick={handlePickDestino}
-                    className="px-3 py-2 bg-rpg-blue border-3 border-rpg-border text-white font-pixel text-[8px] cursor-pointer
-                      hover:bg-rpg-active hover:border-rpg-gold hover:text-rpg-gold shadow-[3px_3px_0_#080d2d]
-                      active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#080d2d] transition-all">ESCOLHER</button>
+            {/* Tabs */}
+            <div className="flex border-b-4 border-[#050923]">
+              {(['geral', 'musica', 'video'] as const).map((t) => (
+                <button key={t} onClick={() => setSettingsTab(t)}
+                  className={`flex-1 py-2 text-[8px] font-pixel border-0 border-r-3 border-[#080d2d] cursor-pointer transition-all
+                    ${settingsTab === t ? 'bg-rpg-active text-rpg-gold' : 'bg-rpg-blue text-rpg-border-light hover:bg-[#30489f] hover:text-white'}`}>
+                  {t === 'geral' ? 'GERAL' : t === 'musica' ? 'MUSICA' : 'VIDEO'}
+                </button>
+              ))}
+            </div>
+            {/* Content */}
+            <div className="p-4 min-h-[180px]">
+              {settingsTab === 'geral' && (
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[9px] font-pixel text-rpg-gold uppercase">Pasta de Destino</label>
+                    <div className="flex gap-2">
+                      <input type="text" value={destino} readOnly
+                        className="flex-1 px-2.5 py-2 bg-rpg-dark border-3 border-rpg-border text-white font-pixel text-[8px] outline-none shadow-[inset_3px_3px_0_#03061a]" />
+                      <button onClick={handlePickDestino}
+                        className="px-3 py-2 bg-rpg-blue border-3 border-rpg-border text-white font-pixel text-[8px] cursor-pointer
+                          hover:bg-rpg-active hover:border-rpg-gold hover:text-rpg-gold shadow-[3px_3px_0_#080d2d]
+                          active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#080d2d] transition-all">ESCOLHER</button>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input type="checkbox" id="download-playlist" checked={downloadPlaylist}
+                      onChange={(e) => setDownloadPlaylist(e.target.checked)}
+                      className="w-4 h-4 accent-rpg-gold cursor-pointer" />
+                    <label htmlFor="download-playlist" className="text-[9px] font-pixel text-rpg-gold uppercase cursor-pointer select-none">
+                      Baixar playlist completa
+                    </label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input type="checkbox" id="show-filesize" checked={showFilesize}
+                      onChange={(e) => setShowFilesize(e.target.checked)}
+                      className="w-4 h-4 accent-rpg-gold cursor-pointer" />
+                    <label htmlFor="show-filesize" className="text-[9px] font-pixel text-rpg-gold uppercase cursor-pointer select-none">
+                      Mostrar tamanho do arquivo
+                    </label>
+                    <span className="text-[7px] font-pixel text-rpg-muted cursor-help" title="Quando marcado, busca o tamanho de cada midia individualmente. Pode adicionar 1-2 segundos por musica.">[?]</span>
+                  </div>
                 </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <input type="checkbox" id="download-playlist" checked={downloadPlaylist}
-                  onChange={(e) => setDownloadPlaylist(e.target.checked)}
-                  className="w-4 h-4 accent-rpg-gold cursor-pointer" />
-                <label htmlFor="download-playlist" className="text-[9px] font-pixel text-rpg-gold uppercase cursor-pointer select-none">
-                  Baixar playlist completa
-                </label>
-              </div>
-              <div className="flex items-center gap-2">
-                <input type="checkbox" id="cover-media" checked={coverMedia}
-                  onChange={(e) => setCoverMedia(e.target.checked)}
-                  className="w-4 h-4 accent-rpg-gold cursor-pointer" />
-                <label htmlFor="cover-media" className="text-[9px] font-pixel text-rpg-gold uppercase cursor-pointer select-none">
-                  Cover media (thumbnail na capa)
-                </label>
-              </div>
-              <div className="flex items-center gap-2">
-                <input type="checkbox" id="show-filesize" checked={showFilesize}
-                  onChange={(e) => setShowFilesize(e.target.checked)}
-                  className="w-4 h-4 accent-rpg-gold cursor-pointer" />
-                <label htmlFor="show-filesize" className="text-[9px] font-pixel text-rpg-gold uppercase cursor-pointer select-none">
-                  Mostrar tamanho do arquivo
-                </label>
-                <span className="text-[7px] font-pixel text-rpg-muted cursor-help" title="Quando marcado, busca o tamanho de cada midia individualmente. Pode adicionar 1-2 segundos por musica.">[?]</span>
-              </div>
+              )}
+              {settingsTab === 'musica' && (
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-center gap-2">
+                    <input type="checkbox" id="cover-media" checked={coverMedia}
+                      onChange={(e) => setCoverMedia(e.target.checked)}
+                      className="w-4 h-4 accent-rpg-gold cursor-pointer" />
+                    <label htmlFor="cover-media" className="text-[9px] font-pixel text-rpg-gold uppercase cursor-pointer select-none">
+                      Cover media (thumbnail na capa)
+                    </label>
+                  </div>
+                </div>
+              )}
+              {settingsTab === 'video' && (
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center gap-2">
+                      <label className="text-[9px] font-pixel text-rpg-gold uppercase tracking-wider">Audio (Dublagem)</label>
+                      <span className="text-[7px] font-pixel text-rpg-muted cursor-help" title="Escolha o idioma da faixa de audio. Se o idioma nao estiver disponivel, o audio original do video sera baixado.">[?]</span>
+                    </div>
+                    <select value={audioLanguage} onChange={(e) => setAudioLanguage(e.target.value)}
+                      className="w-full px-2.5 py-2 bg-rpg-dark border-3 border-rpg-border text-white font-pixel text-[8px]
+                        outline-none shadow-[inset_3px_3px_0_#03061a] focus:border-rpg-gold cursor-pointer">
+                      {LANGUAGES.map((l) => (
+                        <option key={l.value} value={l.value}>{l.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center gap-2">
+                      <input type="checkbox" id="embed-subs" checked={embedSubs}
+                        onChange={(e) => setEmbedSubs(e.target.checked)}
+                        className="w-4 h-4 accent-rpg-gold cursor-pointer" />
+                      <label htmlFor="embed-subs" className="text-[9px] font-pixel text-rpg-gold uppercase cursor-pointer select-none">
+                        Baixar legenda no video
+                      </label>
+                      <span className="text-[7px] font-pixel text-rpg-muted cursor-help" title="Quando marcado, embute legendas no arquivo MP4. Para funcionar, selecione tambem o idioma da legenda abaixo.">[?]</span>
+                    </div>
+                  </div>
+                  {embedSubs && (
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center gap-2">
+                        <label className="text-[9px] font-pixel text-rpg-gold uppercase tracking-wider">Idioma da Legenda</label>
+                        <span className="text-[7px] font-pixel text-rpg-muted cursor-help" title="Escolha o idioma da legenda a ser embutida no video. Para baixar legendas, selecione um idioma especifico. 'Padrao' nao baixa legendas.">[?]</span>
+                      </div>
+                      <select value={subtitleLanguage} onChange={(e) => setSubtitleLanguage(e.target.value)}
+                        className="w-full px-2.5 py-2 bg-rpg-dark border-3 border-rpg-border text-white font-pixel text-[8px]
+                          outline-none shadow-[inset_3px_3px_0_#03061a] focus:border-rpg-gold cursor-pointer">
+                        {LANGUAGES.map((l) => (
+                          <option key={l.value} value={l.value}>{l.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

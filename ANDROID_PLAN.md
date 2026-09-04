@@ -1,12 +1,12 @@
-# Plano: LueDownload Android
+# Plano: CorgiDown Android
 
-Versão nativa Android do LueDownload com suporte multi-platform.
+Versão nativa Android do CorgiDown com suporte multi-platform.
 
 ---
 
 ## Visão Geral
 
-Criar um app Android nativo usando Kotlin + Jetpack Compose que replica a funcionalidade do LueDownload desktop, suportando YouTube, Facebook, Dailymotion, Bilibili e 1000+ sites via yt-dlp.
+Criar um app Android nativo usando Kotlin + Jetpack Compose que replica a funcionalidade do CorgiDown desktop, suportando YouTube, Facebook, Dailymotion, Bilibili e 1000+ sites via yt-dlp.
 
 ---
 
@@ -69,10 +69,10 @@ Criar um app Android nativo usando Kotlin + Jetpack Compose que replica a funcio
 ## Estrutura do Projeto
 
 ```
-lue-download-android/
+corgi-down-android/
 ├── app/
 │   ├── src/main/
-│   │   ├── java/com/luedownload/app/
+│   │   ├── java/com/corgidown/app/
 │   │   │   ├── di/                    # Módulos Hilt
 │   │   │   ├── data/
 │   │   │   │   ├── local/            # Room DB, DataStore
@@ -95,7 +95,7 @@ lue-download-android/
 │   │   │   │   ├── YtDlpHelper       # Wrapper yt-dlp
 │   │   │   │   ├── FfmpegHelper      # Wrapper ffmpeg
 │   │   │   │   └── URLParser         # Parse de URLs
-│   │   │   └── LueDownloadApp        # Application class
+│   │   │   └── CorgiDownApp        # Application class
 │   │   ├── python/
 │   │   │   └── ytdlp_runner.py       # Script Python para yt-dlp
 │   │   ├── res/

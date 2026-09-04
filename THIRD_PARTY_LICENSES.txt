@@ -1,6 +1,6 @@
 THIRD-PARTY LICENSES
 
-YtLueDownload bundles and/or invokes third-party software.
+CorgiDown bundles and/or invokes third-party software.
 Each component retains its own license.
 
 

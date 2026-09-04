@@ -1,4 +1,4 @@
-# LueDownload
+# CorgiDown
 
 A portable desktop application for downloading music and videos from various sites. Built with Electron, Vite, React, and Tailwind CSS.
 
@@ -29,7 +29,7 @@ A portable desktop application for downloading music and videos from various sit
 ## Project Structure
 
 ```
-lue-download/
+corgi-down/
 ├── assets/              # App icon and images
 ├── bin/                 # ffmpeg, ffprobe, ffplay
 ├── src/

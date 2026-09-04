@@ -5,7 +5,7 @@ contextBridge.exposeInMainWorld('api', {
   setConfig: (patch: Record<string, string>) => ipcRenderer.invoke('config:set', patch),
   pickDestino: () => ipcRenderer.invoke('destino:pick'),
   fetchMetadata: (url: string) => ipcRenderer.invoke('metadata:fetch', url),
-  runDownload: (opts: { url: string; type: string; quality: string }) =>
+  runDownload: (opts: { url: string; type: string; quality: string; audioLanguage: string; subtitleLanguage: string; embedSubs: boolean }) =>
     ipcRenderer.invoke('download:run', opts),
   onProgress: (cb: (p: { percent: number | null; line: string; playlist?: { type: string; playlistName?: string; current?: number; total?: number; filename?: string; title?: string; artist?: string; duration?: number; view_count?: number; upload_date?: string; filesize?: number; tracks?: Array<{ title: string; artist: string; duration: number; view_count: number; upload_date: string; filesize: number }> } | null }) => void) => {
     ipcRenderer.on('download:progress', (_e, p) => cb(p))

@@ -14,7 +14,10 @@ const DEFAULTS = {
   'music-quality': '192',
   'download-playlist': 'false',
   'cover-media': 'false',
-  'show-filesize': 'false'
+  'show-filesize': 'false',
+  'audio-language': 'padrao',
+  'subtitle-language': 'padrao',
+  'embed-subs': 'false'
 }
 
 export function readConfig() {
@@ -38,7 +41,7 @@ export function readConfig() {
 export function writeConfig(patch) {
   const current = readConfig()
   const merged = { ...current, ...patch }
-  let content = '; LueDownload Configuration\n'
+  let content = '; CorgiDown Configuration\n'
   content += '; Leave blank to use default paths relative to the program folder.\n\n'
   content += `ytdlp=${merged.ytdlp}\n`
   content += `ffmpeg-bin=${merged['ffmpeg-bin']}\n`
@@ -52,6 +55,9 @@ export function writeConfig(patch) {
   content += `download-playlist=${merged['download-playlist']}\n`
   content += `cover-media=${merged['cover-media']}\n`
   content += `show-filesize=${merged['show-filesize']}\n`
+  content += `audio-language=${merged['audio-language']}\n`
+  content += `subtitle-language=${merged['subtitle-language']}\n`
+  content += `embed-subs=${merged['embed-subs']}\n`
   fs.writeFileSync(CONFIG_FILE(), content, 'utf-8')
   return merged
 }

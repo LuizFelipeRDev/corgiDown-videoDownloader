@@ -33,5 +33,4 @@ body {
   color: var(--color-rpg-text);
   font-family: var(--font-pixel);
   user-select: none;
-  overflow: hidden;
 }

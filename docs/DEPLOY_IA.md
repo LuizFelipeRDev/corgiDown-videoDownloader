@@ -1,6 +1,6 @@
 # Deploy Guide (AI)
 
-Quick reference for deploying new versions of LueDownload.
+Quick reference for deploying new versions of CorgiDown.
 
 ---
 
@@ -34,11 +34,11 @@ Output: `dist/win-unpacked/` (portable app folder).
 ## Portable Zip
 
 ```powershell
-$name = "LueDownload-vX.Y.Z"
+$name = "CorgiDown-vX.Y.Z"
 Compress-Archive -Path "dist\win-unpacked\*" -DestinationPath "$name.zip" -Force
 ```
 
-Output: `LueDownload-vX.Y.Z.zip` (root folder).
+Output: `CorgiDown-vX.Y.Z.zip` (root folder).
 
 ---
 
@@ -56,8 +56,8 @@ git push origin main --tags
 ## GitHub Release
 
 ```powershell
-& "C:\Program Files\GitHub CLI\gh.exe" release create vX.Y.Z "LueDownload-vX.Y.Z.zip" `
-  --title "LueDownload vX.Y.Z" `
+& "C:\Program Files\GitHub CLI\gh.exe" release create vX.Y.Z "CorgiDown-vX.Y.Z.zip" `
+  --title "CorgiDown vX.Y.Z" `
   --notes "<release notes>" `
   --repo "LuizFelipeRDev/yt-lue-download"
 ```
@@ -132,7 +132,7 @@ config.ini            # User config (auto-generated)
 
 ### v1.1.0
 - feat: multiplatform support
-- rename to LueDownload
+- rename to CorgiDown
 
 ### v1.0.0
 - Initial release

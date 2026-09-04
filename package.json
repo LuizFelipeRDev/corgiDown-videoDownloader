@@ -1,10 +1,10 @@
 {
-  "name": "lue-download",
-  "productName": "LueDownload",
+  "name": "corgi-down",
+  "productName": "CorgiDown",
   "version": "1.3.0",
   "description": "Portable music and video downloader (Electron + Vite + React + Tailwind)",
   "main": "out/main/index.js",
-  "author": "LueDownload",
+  "author": "CorgiDown",
   "license": "Unlicense",
   "type": "module",
   "scripts": {
@@ -33,8 +33,8 @@
     "vite": "^6.0.0"
   },
   "build": {
-    "appId": "com.luedownload.app",
-    "productName": "LueDownload",
+    "appId": "com.corgidown.app",
+    "productName": "CorgiDown",
     "directories": {
       "output": "dist",
       "buildResources": "assets"
@@ -47,7 +47,7 @@
       "target": [
         "dir"
       ],
-      "icon": "assets/ytluedownload.ico"
+      "icon": "assets/corgidown.ico"
     }
   }
 }

@@ -28,7 +28,7 @@ function baseArgs({ cfg, dest }) {
   return args
 }
 
-function typeArgs({ cfg, type, quality }) {
+function typeArgs({ cfg, type, quality, audioLanguage, subtitleLanguage, embedSubs }) {
   const args = []
   if (type === 'music') {
     args.push('-x', '--audio-format', 'mp3')
@@ -42,7 +42,18 @@ function typeArgs({ cfg, type, quality }) {
   } else {
     args.push('--embed-thumbnail')
     const maxHeight = parseInt(quality, 10) || 720
-    args.push('-f', `bv*[height<=${maxHeight}]+ba/b[height<=${maxHeight}]/bv*+ba/b/best`, '--merge-output-format', 'mp4')
+
+    let formatStr
+    if (audioLanguage && audioLanguage !== 'padrao') {
+      formatStr = `bv*[height<=${maxHeight}]+ba[language^=${audioLanguage}]/bv*[height<=${maxHeight}]+ba/b[height<=${maxHeight}]/bv*+ba/b/best`
+    } else {
+      formatStr = `bv*[height<=${maxHeight}]+ba/b[height<=${maxHeight}]/bv*+ba/b/best`
+    }
+    args.push('-f', formatStr, '--merge-output-format', 'mp4')
+
+    if (embedSubs && subtitleLanguage && subtitleLanguage !== 'padrao') {
+      args.push('--write-subs', '--write-auto-subs', '--sub-langs', subtitleLanguage, '--convert-subs', 'srt', '--embed-subs')
+    }
   }
   return args
 }
@@ -332,7 +343,7 @@ function fetchTrackFileSize(ytdlp, videoId, browser) {
   })
 }
 
-export default async function download({ cfg, url, type, quality, onProgress, onBrowser }) {
+export default async function download({ cfg, url, type, quality, audioLanguage, subtitleLanguage, embedSubs, onProgress, onBrowser }) {
   const dest = resolveDestino(cfg)
   if (!fs.existsSync(dest)) fs.mkdirSync(dest, { recursive: true })
 
@@ -340,7 +351,7 @@ export default async function download({ cfg, url, type, quality, onProgress, on
   if (!fs.existsSync(ytdlp)) throw new Error(`yt-dlp.exe nao encontrado: ${ytdlp}`)
 
   const shared = baseArgs({ cfg, dest })
-  const extra = typeArgs({ cfg, type, quality })
+  const extra = typeArgs({ cfg, type, quality, audioLanguage, subtitleLanguage, embedSubs })
 
   const attempts = [...BROWSERS, null]
 
