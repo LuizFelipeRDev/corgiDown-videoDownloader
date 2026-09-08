@@ -15,14 +15,18 @@ const BROWSERS = [
 function baseArgs({ cfg, dest }) {
   const ffmpeg = resolveFfmpegBin(cfg)
   const deno = resolveDeno(cfg)
+  const isPlaylist = cfg['download-playlist'] === 'true'
+  const outputTemplate = isPlaylist
+    ? path.join(dest, '%(playlist_title)s', '%(title)s.%(ext)s')
+    : path.join(dest, '%(title)s.%(ext)s')
   const args = [
     '--js-runtimes', `deno:${deno}`,
     '--remote-components', 'ejs:npm',
     '--ffmpeg-location', ffmpeg,
     '--add-metadata',
-    '-o', path.join(dest, '%(title)s.%(ext)s')
+    '-o', outputTemplate
   ]
-  if (cfg['download-playlist'] !== 'true') {
+  if (!isPlaylist) {
     args.push('--no-playlist')
   }
   return args
@@ -120,7 +124,7 @@ function parsePlaylistProgress(line) {
     return { type: 'title', title: titleMatch[1].trim() }
   }
 
-  const artistMatch = line.match(/\[youtube\]\s+Artist:\s*(.+)/i) || line.match(/\[download\]\s+Destination:.*?-?\s*(.+?)\s*\./i)
+  const artistMatch = line.match(/\[youtube\]\s+Artist:\s*(.+)/i)
   if (artistMatch) {
     return { type: 'artist', artist: artistMatch[1].trim() }
   }
@@ -155,7 +159,7 @@ function normalizeForMatch(s) {
   return s.toLowerCase().replace(/[\s_\-.,;:!?()[\]{}'"\\/]+/g, ' ').trim()
 }
 
-async function cropAndEmbedThumbnail(dest, ffmpegPath) {
+async function cropAndEmbedThumbnail(dest, ffmpegPath, onlyFiles) {
   try {
     if (!fs.existsSync(ffmpegPath)) {
       console.error('[thumb] ffmpeg nao encontrado:', ffmpegPath)
@@ -175,7 +179,9 @@ async function cropAndEmbedThumbnail(dest, ffmpegPath) {
 
     for (const dir of dirs) {
       const files = fs.readdirSync(dir)
-      const mp3s = files.filter(f => f.endsWith('.mp3') && !f.startsWith('__'))
+      const mp3s = onlyFiles
+        ? files.filter(f => onlyFiles.includes(f) && f.endsWith('.mp3') && !f.startsWith('__'))
+        : files.filter(f => f.endsWith('.mp3') && !f.startsWith('__'))
       const imgs = files.filter(f => /\.(jpg|jpeg|webp|png|gif|tiff|bmp)$/i.test(f) && !f.startsWith('__'))
       if (mp3s.length > 0 && imgs.length > 0) {
         mp3Files = mp3s
@@ -376,25 +382,25 @@ export default async function download({ cfg, url, type, quality, audioLanguage,
     cliArgs.push(...extra)
     cliArgs.push(url)
 
+    const dirsBefore = new Set(fs.readdirSync(dest).filter(f => {
+      try { return fs.statSync(path.join(dest, f)).isDirectory() } catch { return false }
+    }))
+
     try {
       const result = await runOnce(ytdlp, cliArgs, onProgress)
-      if (result.playlistName) {
-        const playlistDir = path.join(dest, result.playlistName)
-        if (!fs.existsSync(playlistDir)) fs.mkdirSync(playlistDir, { recursive: true })
-        const files = fs.readdirSync(dest)
-        for (const file of files) {
-          if (file === result.playlistName) continue
-          const filePath = path.join(dest, file)
-          const stat = fs.statSync(filePath)
-          if (stat.isFile()) {
-            fs.renameSync(filePath, path.join(playlistDir, file))
-          }
-        }
-      }
+
+      const dirsAfter = fs.readdirSync(dest).filter(f => {
+        try { return fs.statSync(path.join(dest, f)).isDirectory() } catch { return false }
+      })
+      const newDirs = dirsAfter.filter(f => !dirsBefore.has(f))
+      const playlistDir = result.playlistName
+        ? path.join(dest, result.playlistName)
+        : newDirs.length > 0 ? path.join(dest, newDirs[0]) : null
+
       if (type === 'music' && cfg['cover-media'] === 'true') {
         const ffmpegDir = resolveFfmpegBin(cfg)
         const ffmpegExe = path.join(ffmpegDir, 'ffmpeg.exe')
-        const thumbDest = result.playlistName ? path.join(dest, result.playlistName) : dest
+        const thumbDest = playlistDir || dest
         await cropAndEmbedThumbnail(thumbDest, ffmpegExe)
       }
       return { dest, via: label }

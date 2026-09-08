@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
+import { LANGUAGES, t, getLangCode, type LangCode } from './i18n'
 
 declare global {
   interface Window {
@@ -27,8 +28,8 @@ type Status = 'idle' | 'converting' | 'downloading' | 'success' | 'error'
 
 const VIDEO_QUALITIES = ['480p', '720p', '1080p']
 const AUDIO_QUALITIES = ['192', '256', '320']
-const LANGUAGES = [
-  { value: 'padrao', label: 'Padrao (Original)' },
+const CONTENT_LANGUAGES = [
+  { value: 'padrao', labelKey: 'originalDefault' as const },
   { value: 'pt', label: 'Portugues' },
   { value: 'en', label: 'English' },
   { value: 'es', label: 'Espanol' },
@@ -37,8 +38,11 @@ const LANGUAGES = [
   { value: 'it', label: 'Italiano' },
   { value: 'ja', label: '日本語' },
   { value: 'ko', label: '한국어' },
-  { value: 'zh', label: '中文' }
+  { value: 'zh', label: '中文' },
+  { value: 'ru', label: 'Русский' },
 ]
+
+const APP_VERSION = '1.4.1'
 
 function formatDuration(s: number) {
   if (!s) return ''
@@ -93,14 +97,15 @@ export default function App() {
   const [audioLanguage, setAudioLanguage] = useState('padrao')
   const [subtitleLanguage, setSubtitleLanguage] = useState('padrao')
   const [embedSubs, setEmbedSubs] = useState(false)
+  const [uiLanguage, setUiLanguage] = useState<LangCode>('pt')
   const [settingsTab, setSettingsTab] = useState<'geral' | 'musica' | 'video'>('geral')
   const [meta, setMeta] = useState<Meta | null>(null)
   const [loadingMeta, setLoadingMeta] = useState(false)
   const [metaError, setMetaError] = useState('')
   const [playlistInfo, setPlaylistInfo] = useState<{ playlistName?: string; current?: number; total?: number; filename?: string } | null>(null)
-const [trackMeta, setTrackMeta] = useState<{ title: string; artist: string; duration: number; view_count: number; upload_date: string; filesize: number } | null>(null)
-const [playlistTracks, setPlaylistTracks] = useState<Array<{ title: string; artist: string; duration: number; view_count: number; upload_date: string; filesize: number }>>([])
-const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration: number; view_count: number; upload_date: string; filesize: number }>>([])
+  const [trackMeta, setTrackMeta] = useState<{ title: string; artist: string; duration: number; view_count: number; upload_date: string; filesize: number } | null>(null)
+  const [playlistTracks, setPlaylistTracks] = useState<Array<{ title: string; artist: string; duration: number; view_count: number; upload_date: string; filesize: number }>>([])
+  const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration: number; view_count: number; upload_date: string; filesize: number }>>([])
   const currentTrackRef = useRef<number>(0)
   const urlRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout>>()
@@ -118,13 +123,14 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
       if (cfg['audio-language']) setAudioLanguage(cfg['audio-language'])
       if (cfg['subtitle-language']) setSubtitleLanguage(cfg['subtitle-language'])
       if (cfg['embed-subs'] === 'true') setEmbedSubs(true)
+      const lang = getLangCode(cfg['ui-language'])
+      setUiLanguage(lang)
       loadedRef.current = true
     })
     const unsub1 = window.api.onProgress((p) => {
       setPercent(p.percent)
       const line = p.line.toLowerCase()
       if (p.playlist) {
-        console.log('[frontend playlist]', JSON.stringify(p.playlist))
         if (p.playlist.type === 'playlist_start') {
           setPlaylistInfo({ playlistName: p.playlist.playlistName })
         } else if (p.playlist.type === 'playlist_progress') {
@@ -150,13 +156,14 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
           }))
         } else if (p.playlist.type === 'artist') {
           setPlaylistInfo(prev => ({ ...prev, artist: p.playlist!.artist }))
+          const pre = playlistTracksRef.current[currentTrackRef.current]
           setTrackMeta(prev => ({
-            title: prev?.title || '',
+            title: prev?.title || pre?.title || '',
             artist: p.playlist!.artist || '',
-            duration: prev?.duration || 0,
-            view_count: prev?.view_count || 0,
-            upload_date: prev?.upload_date || '',
-            filesize: prev?.filesize || 0
+            duration: prev?.duration || pre?.duration || 0,
+            view_count: prev?.view_count || pre?.view_count || 0,
+            upload_date: prev?.upload_date || pre?.upload_date || '',
+            filesize: prev?.filesize || pre?.filesize || 0
           }))
         } else if (p.playlist.type === 'downloading' || p.playlist.type === 'merging') {
           setPlaylistInfo(prev => ({ ...prev, filename: p.playlist!.filename, title: p.playlist!.title || undefined, artist: undefined }))
@@ -195,10 +202,11 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
 
   useEffect(() => {
     if (!loadedRef.current) return
-    window.api.setConfig({ tab, 'video-quality': videoQ, 'music-quality': audioQ, 'download-playlist': String(downloadPlaylist), 'cover-media': String(coverMedia), 'show-filesize': String(showFilesize), 'audio-language': audioLanguage, 'subtitle-language': subtitleLanguage, 'embed-subs': String(embedSubs) })
-  }, [tab, videoQ, audioQ, downloadPlaylist, coverMedia, showFilesize, audioLanguage, subtitleLanguage, embedSubs])
+    window.api.setConfig({ tab, 'video-quality': videoQ, 'music-quality': audioQ, 'download-playlist': String(downloadPlaylist), 'cover-media': String(coverMedia), 'show-filesize': String(showFilesize), 'audio-language': audioLanguage, 'subtitle-language': subtitleLanguage, 'embed-subs': String(embedSubs), 'ui-language': uiLanguage })
+  }, [tab, videoQ, audioQ, downloadPlaylist, coverMedia, showFilesize, audioLanguage, subtitleLanguage, embedSubs, uiLanguage])
 
-  // Auto-fetch metadata when URL changes
+  const lang = useMemo(() => t(uiLanguage), [uiLanguage])
+
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current)
     if (!url.trim()) {
@@ -215,17 +223,17 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
         if (m && !m.error) {
           setMeta(m)
         } else {
-          setMetaError('Nao foi possivel obter as informacoes deste link')
+          setMetaError(lang.linkError)
           setTimeout(() => setMetaError(''), 5000)
         }
       } catch {
-        setMetaError('Nao foi possivel obter as informacoes deste link')
+        setMetaError(lang.linkError)
         setTimeout(() => setMetaError(''), 5000)
       }
       setLoadingMeta(false)
     }, 800)
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current) }
-  }, [url])
+  }, [url, uiLanguage])
 
   const handlePaste = useCallback(async () => {
     try {
@@ -290,7 +298,7 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
         className="flex items-center justify-between px-3 py-2 bg-rpg-header border-b-4 border-rpg-dark"
         style={{ WebkitAppRegion: 'drag' } as any}
       >
-        <span className="text-[9px] text-rpg-gold font-pixel tracking-wider select-none">CORGIDOWN</span>
+        <span className="text-[9px] text-rpg-gold font-pixel tracking-wider select-none">{lang.appTitle}</span>
         <div className="flex gap-1.5" style={{ WebkitAppRegion: 'no-drag' } as any}>
           <button onClick={() => window.api.minimizeWindow()}
             className="w-6 h-6 flex items-center justify-center text-[9px] text-rpg-border-light bg-rpg-blue border-2 border-rpg-border hover:bg-rpg-active cursor-pointer">_</button>
@@ -305,7 +313,7 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
           <button key={t} onClick={() => { setTab(t); setPercent(null); setStatus('idle') }} disabled={isActive}
             className={`flex-1 py-2.5 text-[10px] font-pixel border-0 border-r-3 border-[#080d2d] cursor-pointer transition-all duration-80 disabled:opacity-50 disabled:cursor-not-allowed
               ${tab === t ? 'bg-rpg-active text-rpg-gold' : 'bg-rpg-blue text-rpg-border-light hover:bg-[#30489f] hover:text-white'}`}>
-            {t === 'video' ? 'VIDEO' : 'MUSICA'}
+            {t === 'video' ? lang.tabVideo : lang.tabMusic}
           </button>
         ))}
       </div>
@@ -316,17 +324,17 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
         {/* Link */}
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
-            <label className="text-[9px] font-pixel text-rpg-gold uppercase tracking-wider">Link</label>
+            <label className="text-[9px] font-pixel text-rpg-gold uppercase tracking-wider">{lang.link}</label>
             <div className="flex gap-2">
               <button onClick={handlePaste} disabled={isActive}
-                className="text-[7px] font-pixel text-rpg-muted hover:text-rpg-gold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed">[ COLAR ]</button>
+                className="text-[7px] font-pixel text-rpg-muted hover:text-rpg-gold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed">{lang.paste}</button>
               <button onClick={() => { setUrl(''); setMeta(null); setMetaError(''); urlRef.current?.focus() }} disabled={isActive || !url.trim()}
-                className="text-[7px] font-pixel text-rpg-muted hover:text-rpg-gold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed">[ LIMPAR ]</button>
+                className="text-[7px] font-pixel text-rpg-muted hover:text-rpg-gold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed">{lang.clear}</button>
             </div>
           </div>
           <input ref={urlRef} type="url" value={url} onChange={(e) => setUrl(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && !isActive && handleDownload()}
-            placeholder="https://..." disabled={isActive}
+            placeholder={lang.placeholderUrl} disabled={isActive}
             className="w-full px-3 py-2.5 bg-rpg-dark border-3 border-rpg-border text-white font-pixel text-[9px]
               outline-none placeholder:text-rpg-muted focus:border-rpg-gold focus:shadow-[inset_3px_3px_0_#03061a,0_0_0_2px_#8b75d1]
               shadow-[inset_3px_3px_0_#03061a] disabled:opacity-50" />
@@ -343,7 +351,7 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
                   <div className="h-2 bg-rpg-blue rounded w-1/2 animate-pulse" />
                 </div>
               </div>
-              <span className="text-[7px] font-pixel text-rpg-muted">► Buscando informacoes...</span>
+              <span className="text-[7px] font-pixel text-rpg-muted">► {lang.searchingInfo.slice(2)}</span>
             </div>
           )}
 
@@ -352,12 +360,12 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
               <div className="flex items-center gap-2">
                 <div className="w-12 h-12 bg-rpg-blue border-2 border-rpg-border flex items-center justify-center text-rpg-muted text-[16px]">♪</div>
                 <div className="flex flex-col gap-1.5 flex-1">
-                  <span className="text-[8px] font-pixel text-rpg-muted">TITULO: <span className="text-rpg-border-light">—</span></span>
-                  <span className="text-[8px] font-pixel text-rpg-muted">AUTOR: <span className="text-rpg-border-light">—</span></span>
+                  <span className="text-[8px] font-pixel text-rpg-muted">{lang.title} <span className="text-rpg-border-light">—</span></span>
+                  <span className="text-[8px] font-pixel text-rpg-muted">{lang.author} <span className="text-rpg-border-light">—</span></span>
                 </div>
               </div>
               <span className={`text-[7px] font-pixel ${metaError ? 'text-yellow-400' : 'text-rpg-muted'}`}>
-                ► {metaError || 'Cole um link para ver as informacoes'}
+                ► {metaError || lang.pasteLinkInfo}
               </span>
             </div>
           )}
@@ -367,24 +375,24 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
               <div className="flex items-center gap-2.5">
                 <div className="w-14 h-14 bg-rpg-blue border-2 border-rpg-border flex items-center justify-center text-rpg-muted text-[18px]">♪</div>
                 <div className="flex flex-col gap-1 flex-1 min-w-0">
-                  <span className="text-[8px] font-pixel text-rpg-gold">TITULO:</span>
+                  <span className="text-[8px] font-pixel text-rpg-gold">{lang.title}</span>
                   <span className="text-[8px] font-pixel text-white truncate" title={meta.title}>{meta.title || '—'}</span>
-                  <span className="text-[8px] font-pixel text-rpg-gold">AUTOR:</span>
+                  <span className="text-[8px] font-pixel text-rpg-gold">{lang.author}</span>
                   <span className="text-[8px] font-pixel text-white truncate" title={meta.artist}>{meta.artist || '—'}</span>
                 </div>
               </div>
               <div className="flex gap-3 flex-wrap">
                 {meta.duration > 0 && (
-                  <span className="text-[7px] font-pixel text-rpg-muted">DURACAO: <span className="text-rpg-border-light">{formatDuration(meta.duration)}</span></span>
+                  <span className="text-[7px] font-pixel text-rpg-muted">{lang.duration} <span className="text-rpg-border-light">{formatDuration(meta.duration)}</span></span>
                 )}
                 {meta.view_count > 0 && (
-                  <span className="text-[7px] font-pixel text-rpg-muted">VIEWS: <span className="text-rpg-border-light">{formatViews(meta.view_count)}</span></span>
+                  <span className="text-[7px] font-pixel text-rpg-muted">{lang.views} <span className="text-rpg-border-light">{formatViews(meta.view_count)}</span></span>
                 )}
                 {meta.upload_date && (
-                  <span className="text-[7px] font-pixel text-rpg-muted">DATA: <span className="text-rpg-border-light">{formatDate(meta.upload_date)}</span></span>
+                  <span className="text-[7px] font-pixel text-rpg-muted">{lang.date} <span className="text-rpg-border-light">{formatDate(meta.upload_date)}</span></span>
                 )}
                  {showFilesize && meta.filesize > 0 && (
-                  <span className="text-[7px] font-pixel text-rpg-muted">TAMANHO: <span className="text-rpg-border-light">{formatFileSize(meta.filesize)}</span></span>
+                  <span className="text-[7px] font-pixel text-rpg-muted">{lang.size} <span className="text-rpg-border-light">{formatFileSize(meta.filesize)}</span></span>
                 )}
               </div>
             </div>
@@ -394,24 +402,24 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
               <div className="flex items-center gap-2.5">
                 <div className="w-14 h-14 bg-rpg-blue border-2 border-rpg-border flex items-center justify-center text-rpg-muted text-[18px]">♪</div>
                 <div className="flex flex-col gap-1 flex-1 min-w-0">
-                  <span className="text-[8px] font-pixel text-rpg-gold">TITULO:</span>
+                  <span className="text-[8px] font-pixel text-rpg-gold">{lang.title}</span>
                   <span className="text-[8px] font-pixel text-white truncate" title={trackMeta.title}>{trackMeta.title || '—'}</span>
-                  <span className="text-[8px] font-pixel text-rpg-gold">AUTOR:</span>
+                  <span className="text-[8px] font-pixel text-rpg-gold">{lang.author}</span>
                   <span className="text-[8px] font-pixel text-white truncate" title={trackMeta.artist}>{trackMeta.artist || '—'}</span>
                 </div>
               </div>
               <div className="flex gap-3 flex-wrap">
                 {trackMeta.duration > 0 && (
-                  <span className="text-[7px] font-pixel text-rpg-muted">DURACAO: <span className="text-rpg-border-light">{formatDuration(trackMeta.duration)}</span></span>
+                  <span className="text-[7px] font-pixel text-rpg-muted">{lang.duration} <span className="text-rpg-border-light">{formatDuration(trackMeta.duration)}</span></span>
                 )}
                 {trackMeta.view_count > 0 && (
-                  <span className="text-[7px] font-pixel text-rpg-muted">VIEWS: <span className="text-rpg-border-light">{formatViews(trackMeta.view_count)}</span></span>
+                  <span className="text-[7px] font-pixel text-rpg-muted">{lang.views} <span className="text-rpg-border-light">{formatViews(trackMeta.view_count)}</span></span>
                 )}
                 {trackMeta.upload_date && (
-                  <span className="text-[7px] font-pixel text-rpg-muted">DATA: <span className="text-rpg-border-light">{formatDate(trackMeta.upload_date)}</span></span>
+                  <span className="text-[7px] font-pixel text-rpg-muted">{lang.date} <span className="text-rpg-border-light">{formatDate(trackMeta.upload_date)}</span></span>
                 )}
                 {showFilesize && trackMeta.filesize > 0 && (
-                  <span className="text-[7px] font-pixel text-rpg-muted">TAMANHO: <span className="text-rpg-border-light">{formatFileSize(trackMeta.filesize)}</span></span>
+                  <span className="text-[7px] font-pixel text-rpg-muted">{lang.size} <span className="text-rpg-border-light">{formatFileSize(trackMeta.filesize)}</span></span>
                 )}
               </div>
             </div>
@@ -420,7 +428,7 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
 
         {/* Quality */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-[9px] font-pixel text-rpg-gold uppercase tracking-wider">Qualidade</label>
+          <label className="text-[9px] font-pixel text-rpg-gold uppercase tracking-wider">{lang.quality}</label>
           <div className="grid grid-cols-3 gap-2.5">
             {qualities.map((q) => (
               <button key={q} onClick={() => setSelectedQ(q)} disabled={isActive}
@@ -442,7 +450,7 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
               cursor-pointer shadow-[5px_5px_0_#070b24] hover:bg-[#405bb4] hover:text-rpg-gold
               active:translate-x-[3px] active:translate-y-[3px] active:shadow-[2px_2px_0_#070b24]
               disabled:opacity-50 disabled:cursor-not-allowed transition-all">
-            {isActive ? `${status === 'converting' ? 'CONVERTENDO...' : playlistInfo?.current ? `[${playlistInfo.current}/${playlistInfo.total}]` : browser || 'BAIXANDO...'}` : '▶ DOWNLOAD'}
+            {isActive ? (status === 'converting' ? lang.converting : lang.downloading) : lang.download}
           </button>
         </div>
 
@@ -458,11 +466,11 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
           <div className="px-3 pt-2 pb-1">
             <div className="flex items-center justify-between mb-1">
               <span className="text-[7px] font-pixel text-rpg-muted">
-                {status === 'converting' ? '► Convertendo e finalizando...' :
-                 playlistInfo?.current ? '►' :
-                 status === 'downloading' && percent !== null ? `► ${browser} — ${Math.round(percent)}%` :
-                 status === 'success' ? '► Concluido!' :
-                 status === 'error' ? '► Falhou' : ''}
+                {status === 'converting' ? lang.statusConverting :
+                 playlistInfo?.current ? lang.statusDownloading :
+                 status === 'downloading' && percent !== null ? `${lang.statusDownloading} ${browser} — ${Math.round(percent)}%` :
+                 status === 'success' ? lang.statusConcluded :
+                 status === 'error' ? lang.statusFailed : ''}
               </span>
               {percent !== null && status === 'downloading' && (
                 <span className="text-[7px] font-pixel text-rpg-gold">{Math.round(percent)}%</span>
@@ -489,13 +497,13 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
           </div>
         )}
         <div className="flex items-center justify-between px-3 py-2">
-          <span className="text-[7px] font-pixel text-rpg-muted truncate max-w-[280px] flex-1" title={destino || 'Destino nao definido'}>
-            ► {destino || 'Destino nao definido'}
+          <span className="text-[7px] font-pixel text-rpg-muted truncate max-w-[280px] flex-1" title={destino || lang.destNotDefined}>
+            ► {destino || lang.destNotDefined}
           </span>
           <div className="flex gap-1.5">
             <button onClick={() => window.api.openFolder(destino)} title="Abrir pasta de downloads" disabled={isActive}
               className="w-7 h-7 flex items-center justify-center bg-rpg-blue border-2 border-rpg-border hover:bg-rpg-active hover:border-rpg-gold cursor-pointer transition-all text-rpg-border-light hover:text-rpg-gold text-[11px] disabled:opacity-50 disabled:cursor-not-allowed">📁</button>
-            <button onClick={() => setShowSettings(true)} title="Configuracoes" disabled={isActive}
+            <button onClick={() => setShowSettings(true)} title={lang.settings} disabled={isActive}
               className="w-7 h-7 flex items-center justify-center bg-rpg-blue border-2 border-rpg-border hover:bg-rpg-active hover:border-rpg-gold cursor-pointer transition-all text-rpg-border-light hover:text-rpg-gold text-[12px] disabled:opacity-50 disabled:cursor-not-allowed">⚙</button>
           </div>
         </div>
@@ -508,7 +516,7 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
             onClick={(e) => e.stopPropagation()}>
             {/* Header */}
             <div className="flex items-center justify-between px-3 py-2.5 bg-rpg-header border-b-4 border-[#0b1238]">
-              <span className="text-[10px] font-pixel text-white">CONFIGURACOES</span>
+              <span className="text-[10px] font-pixel text-white">{lang.settingsTitle}</span>
               <button onClick={() => setShowSettings(false)}
                 className="w-7 h-7 flex items-center justify-center text-[10px] text-rpg-border-light bg-rpg-blue border-2 border-rpg-border hover:bg-red-600 cursor-pointer">X</button>
             </div>
@@ -518,7 +526,7 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
                 <button key={t} onClick={() => setSettingsTab(t)}
                   className={`flex-1 py-2 text-[8px] font-pixel border-0 border-r-3 border-[#080d2d] cursor-pointer transition-all
                     ${settingsTab === t ? 'bg-rpg-active text-rpg-gold' : 'bg-rpg-blue text-rpg-border-light hover:bg-[#30489f] hover:text-white'}`}>
-                  {t === 'geral' ? 'GERAL' : t === 'musica' ? 'MUSICA' : 'VIDEO'}
+                  {t === 'geral' ? lang.tabGeneral : t === 'musica' ? lang.tabMusicSettings : lang.tabVideoSettings}
                 </button>
               ))}
             </div>
@@ -527,14 +535,14 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
               {settingsTab === 'geral' && (
                 <div className="flex flex-col gap-3">
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[9px] font-pixel text-rpg-gold uppercase">Pasta de Destino</label>
+                    <label className="text-[9px] font-pixel text-rpg-gold uppercase">{lang.destFolder}</label>
                     <div className="flex gap-2">
                       <input type="text" value={destino} readOnly
                         className="flex-1 px-2.5 py-2 bg-rpg-dark border-3 border-rpg-border text-white font-pixel text-[8px] outline-none shadow-[inset_3px_3px_0_#03061a]" />
                       <button onClick={handlePickDestino}
                         className="px-3 py-2 bg-rpg-blue border-3 border-rpg-border text-white font-pixel text-[8px] cursor-pointer
                           hover:bg-rpg-active hover:border-rpg-gold hover:text-rpg-gold shadow-[3px_3px_0_#080d2d]
-                          active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#080d2d] transition-all">ESCOLHER</button>
+                          active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#080d2d] transition-all">{lang.choose}</button>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -542,7 +550,7 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
                       onChange={(e) => setDownloadPlaylist(e.target.checked)}
                       className="w-4 h-4 accent-rpg-gold cursor-pointer" />
                     <label htmlFor="download-playlist" className="text-[9px] font-pixel text-rpg-gold uppercase cursor-pointer select-none">
-                      Baixar playlist completa
+                      {lang.downloadPlaylist}
                     </label>
                   </div>
                   <div className="flex items-center gap-2">
@@ -550,9 +558,19 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
                       onChange={(e) => setShowFilesize(e.target.checked)}
                       className="w-4 h-4 accent-rpg-gold cursor-pointer" />
                     <label htmlFor="show-filesize" className="text-[9px] font-pixel text-rpg-gold uppercase cursor-pointer select-none">
-                      Mostrar tamanho do arquivo
+                      {lang.showFilesize}
                     </label>
-                    <span className="text-[7px] font-pixel text-rpg-muted cursor-help" title="Quando marcado, busca o tamanho de cada midia individualmente. Pode adicionar 1-2 segundos por musica.">[?]</span>
+                    <span className="text-[7px] font-pixel text-rpg-muted cursor-help" title={lang.showFilesizeTip}>[?]</span>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[9px] font-pixel text-rpg-gold uppercase">{lang.uiLanguage}</label>
+                    <select value={uiLanguage} onChange={(e) => setUiLanguage(e.target.value as LangCode)}
+                      className="w-full px-2.5 py-2 bg-rpg-dark border-3 border-rpg-border text-white font-pixel text-[8px]
+                        outline-none shadow-[inset_3px_3px_0_#03061a] focus:border-rpg-gold cursor-pointer">
+                      {LANGUAGES.map((l) => (
+                        <option key={l.value} value={l.value}>{l.label}</option>
+                      ))}
+                    </select>
                   </div>
                 </div>
               )}
@@ -563,7 +581,7 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
                       onChange={(e) => setCoverMedia(e.target.checked)}
                       className="w-4 h-4 accent-rpg-gold cursor-pointer" />
                     <label htmlFor="cover-media" className="text-[9px] font-pixel text-rpg-gold uppercase cursor-pointer select-none">
-                      Cover media (thumbnail na capa)
+                      {lang.coverMedia}
                     </label>
                   </div>
                 </div>
@@ -572,14 +590,14 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
                 <div className="flex flex-col gap-3">
                   <div className="flex flex-col gap-1.5">
                     <div className="flex items-center gap-2">
-                      <label className="text-[9px] font-pixel text-rpg-gold uppercase tracking-wider">Audio (Dublagem)</label>
-                      <span className="text-[7px] font-pixel text-rpg-muted cursor-help" title="Escolha o idioma da faixa de audio. Se o idioma nao estiver disponivel, o audio original do video sera baixado.">[?]</span>
+                      <label className="text-[9px] font-pixel text-rpg-gold uppercase tracking-wider">{lang.audioLanguage}</label>
+                      <span className="text-[7px] font-pixel text-rpg-muted cursor-help" title={lang.audioLanguageTip}>[?]</span>
                     </div>
                     <select value={audioLanguage} onChange={(e) => setAudioLanguage(e.target.value)}
                       className="w-full px-2.5 py-2 bg-rpg-dark border-3 border-rpg-border text-white font-pixel text-[8px]
                         outline-none shadow-[inset_3px_3px_0_#03061a] focus:border-rpg-gold cursor-pointer">
-                      {LANGUAGES.map((l) => (
-                        <option key={l.value} value={l.value}>{l.label}</option>
+                      {CONTENT_LANGUAGES.map((l) => (
+                        <option key={l.value} value={l.value}>{l.labelKey ? lang.originalDefault : l.label}</option>
                       ))}
                     </select>
                   </div>
@@ -589,28 +607,33 @@ const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration
                         onChange={(e) => setEmbedSubs(e.target.checked)}
                         className="w-4 h-4 accent-rpg-gold cursor-pointer" />
                       <label htmlFor="embed-subs" className="text-[9px] font-pixel text-rpg-gold uppercase cursor-pointer select-none">
-                        Baixar legenda no video
+                        {lang.downloadSubtitle}
                       </label>
-                      <span className="text-[7px] font-pixel text-rpg-muted cursor-help" title="Quando marcado, embute legendas no arquivo MP4. Para funcionar, selecione tambem o idioma da legenda abaixo.">[?]</span>
+                      <span className="text-[7px] font-pixel text-rpg-muted cursor-help" title={lang.downloadSubtitleTip}>[?]</span>
                     </div>
                   </div>
                   {embedSubs && (
                     <div className="flex flex-col gap-1.5">
                       <div className="flex items-center gap-2">
-                        <label className="text-[9px] font-pixel text-rpg-gold uppercase tracking-wider">Idioma da Legenda</label>
-                        <span className="text-[7px] font-pixel text-rpg-muted cursor-help" title="Escolha o idioma da legenda a ser embutida no video. Para baixar legendas, selecione um idioma especifico. 'Padrao' nao baixa legendas.">[?]</span>
+                        <label className="text-[9px] font-pixel text-rpg-gold uppercase tracking-wider">{lang.subtitleLanguage}</label>
+                        <span className="text-[7px] font-pixel text-rpg-muted cursor-help" title={lang.subtitleLanguageTip}>[?]</span>
                       </div>
                       <select value={subtitleLanguage} onChange={(e) => setSubtitleLanguage(e.target.value)}
                         className="w-full px-2.5 py-2 bg-rpg-dark border-3 border-rpg-border text-white font-pixel text-[8px]
                           outline-none shadow-[inset_3px_3px_0_#03061a] focus:border-rpg-gold cursor-pointer">
-                        {LANGUAGES.map((l) => (
-                          <option key={l.value} value={l.value}>{l.label}</option>
+                        {CONTENT_LANGUAGES.map((l) => (
+                          <option key={l.value} value={l.value}>{l.labelKey ? lang.originalDefault : l.label}</option>
                         ))}
                       </select>
                     </div>
                   )}
                 </div>
               )}
+            </div>
+            {/* Footer with version */}
+            <div className="px-4 py-2 border-t-4 border-[#050923] bg-rpg-header">
+              <span className="text-[7px] font-pixel text-rpg-muted">CorgiDown v{APP_VERSION}</span>
+              <p className="text-[7px] font-pixel">A Lue Project</p>
             </div>
           </div>
         </div>,
