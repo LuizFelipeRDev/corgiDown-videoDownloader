@@ -4,6 +4,7 @@ import { readConfig, writeConfig } from './config.js'
 import { baseDir, resolveDestino } from './paths.js'
 import download from './downloader.js'
 import { extractMetadata } from './metadata.js'
+import { checkForUpdates, downloadUpdate, applyUpdate, RELEASES_URL } from './updater.js'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -82,6 +83,39 @@ app.whenReady().then(() => {
 
   ipcMain.handle('folder:open', (_e, folderPath) => {
     shell.openPath(folderPath || resolveDestino(readConfig()))
+  })
+
+  ipcMain.handle('update:check', async () => {
+    const cfg = readConfig()
+    try {
+      return { ok: true, data: await checkForUpdates(cfg) }
+    } catch (err: any) {
+      return { ok: false, error: err.message || 'Erro ao verificar atualizacoes', code: err.code || 'ERROR' }
+    }
+  })
+
+  ipcMain.handle('update:download', async (_e, asset) => {
+    const cfg = readConfig()
+    try {
+      const result = await downloadUpdate(cfg, asset, (p) => mainWindow?.webContents.send('update:progress', p))
+      return { ok: true, data: result }
+    } catch (err: any) {
+      return { ok: false, error: err.message || 'Erro ao baixar atualizacao' }
+    }
+  })
+
+  ipcMain.handle('update:install', (_e, extractDir: string) => {
+    try {
+      const result = applyUpdate(extractDir)
+      setTimeout(() => app.quit(), 800)
+      return { ok: true, data: result }
+    } catch (err: any) {
+      return { ok: false, error: err.message || 'Erro ao instalar atualizacao' }
+    }
+  })
+
+  ipcMain.handle('update:open-github', (_e, url?: string) => {
+    shell.openExternal(url || RELEASES_URL)
   })
 
   ipcMain.handle('window:close', () => mainWindow?.close())

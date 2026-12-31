@@ -17,7 +17,7 @@ function baseArgs({ cfg, dest }) {
   const deno = resolveDeno(cfg)
   const isPlaylist = cfg['download-playlist'] === 'true'
   const outputTemplate = isPlaylist
-    ? path.join(dest, '%(playlist_title)s', '%(title)s.%(ext)s')
+    ? path.join(dest, '%(playlist_title|)s', '%(title)s.%(ext)s')
     : path.join(dest, '%(title)s.%(ext)s')
   const args = [
     '--js-runtimes', `deno:${deno}`,

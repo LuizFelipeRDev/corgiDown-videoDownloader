@@ -15,6 +15,15 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('download:browser', (_e, label) => cb(label))
     return () => ipcRenderer.removeAllListeners('download:browser')
   },
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  downloadUpdate: (asset: { name: string; size: number; apiUrl: string; browserUrl: string; digest?: string }) =>
+    ipcRenderer.invoke('update:download', asset),
+  installUpdate: (extractDir: string) => ipcRenderer.invoke('update:install', extractDir),
+  onUpdateProgress: (cb: (p: { downloaded: number; total: number; percent: number | null }) => void) => {
+    ipcRenderer.on('update:progress', (_e, p) => cb(p))
+    return () => ipcRenderer.removeAllListeners('update:progress')
+  },
+  openGithubReleases: (url?: string) => ipcRenderer.invoke('update:open-github', url),
   closeWindow: () => ipcRenderer.invoke('window:close'),
   minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
   openFolder: (p?: string) => ipcRenderer.invoke('folder:open', p)

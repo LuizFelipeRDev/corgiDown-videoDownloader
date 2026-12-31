@@ -3,7 +3,7 @@
 A portable desktop application for downloading music and videos from various sites. Built with Electron, Vite, React, and Tailwind CSS.
 
 ![License](https://img.shields.io/badge/license-Unlicense-blue)
-![Version](https://img.shields.io/badge/version-1.0.0-brightgreen)
+![Version](https://img.shields.io/badge/version-1.4.2-brightgreen)
 
 ## Features
 

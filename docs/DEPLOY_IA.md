@@ -94,6 +94,17 @@ config.ini            # User config (auto-generated)
 | `tab` | `video` | Active tab (`video` or `music`) |
 | `video-quality` | `720p` | Video quality |
 | `music-quality` | `192` | Audio bitrate (kbps) |
+| `github-token` | `` | Optional token for private repo update checks/downloads |
+
+---
+
+## Auto-update
+
+- Checks latest GitHub release on startup and in Settings > General
+- Compares release tag with `package.json` version
+- Downloads the release `.zip` asset, extracts to temp and installs after quit, then restarts `CorgiDown.exe`
+- Public repo: works without token
+- Private repo: add `github-token=<token>` to `config.ini` or set `GITHUB_TOKEN`/`GH_TOKEN`; otherwise user can open GitHub releases page
 
 ---
 
@@ -118,6 +129,12 @@ config.ini            # User config (auto-generated)
 ---
 
 ## Changelog
+
+### v1.4.2
+- fix: YouTube download (yt-dlp 2026.12.12 + cookie fallback in metadata)
+- fix: playlist folder `NA` on single videos (`%(playlist_title|)s`)
+- feat: portable auto-update from GitHub releases (check, download, install, restart)
+- feat: `github-token` config for private repo updates
 
 ### v1.3.0
 - feat: playlist subfolder (files go to `dest/<playlist_name>/`)

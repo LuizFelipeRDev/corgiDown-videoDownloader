@@ -17,7 +17,9 @@ const DEFAULTS = {
   'show-filesize': 'false',
   'audio-language': 'padrao',
   'subtitle-language': 'padrao',
-  'embed-subs': 'false'
+  'embed-subs': 'false',
+  'ui-language': 'pt',
+  'github-token': ''
 }
 
 export function readConfig() {
@@ -58,6 +60,8 @@ export function writeConfig(patch) {
   content += `audio-language=${merged['audio-language']}\n`
   content += `subtitle-language=${merged['subtitle-language']}\n`
   content += `embed-subs=${merged['embed-subs']}\n`
+  content += `ui-language=${merged['ui-language']}\n`
+  if (merged['github-token']) content += `github-token=${merged['github-token']}\n`
   fs.writeFileSync(CONFIG_FILE(), content, 'utf-8')
   return merged
 }

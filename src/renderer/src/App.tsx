@@ -19,8 +19,30 @@ declare global {
         duration: number; description: string; view_count: number;
         upload_date: string; error?: string
       }>
+      checkUpdate: () => Promise<{ ok: true; data: UpdateCheck } | { ok: false; error: string; code?: string }>
+      downloadUpdate: (asset: UpdateAsset) => Promise<{ ok: true; data: { extractDir: string; zipPath: string; name: string } } | { ok: false; error: string }>
+      installUpdate: (extractDir: string) => Promise<{ ok: boolean; error?: string }>
+      onUpdateProgress: (cb: (p: { downloaded: number; total: number; percent: number | null }) => void) => () => void
+      openGithubReleases: (url?: string) => Promise<void>
     }
   }
+}
+
+interface UpdateAsset {
+  name: string; size: number; apiUrl: string; browserUrl: string; digest?: string
+}
+
+interface UpdateCheck {
+  currentVersion: string
+  latestVersion: string
+  tag: string
+  available: boolean
+  releaseName: string
+  notes: string
+  publishedAt: string
+  htmlUrl: string
+  hasToken: boolean
+  asset: UpdateAsset | null
 }
 
 type TabType = 'video' | 'music'
@@ -42,7 +64,7 @@ const CONTENT_LANGUAGES = [
   { value: 'ru', label: 'Русский' },
 ]
 
-const APP_VERSION = '1.4.1'
+const APP_VERSION = '1.4.2'
 
 function formatDuration(s: number) {
   if (!s) return ''
@@ -105,11 +127,36 @@ export default function App() {
   const [playlistInfo, setPlaylistInfo] = useState<{ playlistName?: string; current?: number; total?: number; filename?: string } | null>(null)
   const [trackMeta, setTrackMeta] = useState<{ title: string; artist: string; duration: number; view_count: number; upload_date: string; filesize: number } | null>(null)
   const [playlistTracks, setPlaylistTracks] = useState<Array<{ title: string; artist: string; duration: number; view_count: number; upload_date: string; filesize: number }>>([])
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheck | null>(null)
+  const [updateChecking, setUpdateChecking] = useState(false)
+  const [updateError, setUpdateError] = useState('')
+  const [updateDownloading, setUpdateDownloading] = useState(false)
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null)
+  const [updateExtractDir, setUpdateExtractDir] = useState('')
+  const [updateInstalling, setUpdateInstalling] = useState(false)
   const playlistTracksRef = useRef<Array<{ title: string; artist: string; duration: number; view_count: number; upload_date: string; filesize: number }>>([])
   const currentTrackRef = useRef<number>(0)
   const urlRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout>>()
   const loadedRef = useRef(false)
+
+  const checkUpdates = useCallback(async (manual: boolean) => {
+    setUpdateChecking(true)
+    if (manual) setUpdateError('')
+    try {
+      const res = await window.api.checkUpdate()
+      if (res.ok) {
+        setUpdateInfo(res.data)
+        setUpdateError('')
+      } else if (manual) {
+        setUpdateError(res.error)
+      }
+    } catch (err: any) {
+      if (manual) setUpdateError(err.message || 'Erro ao verificar atualizacoes')
+    } finally {
+      setUpdateChecking(false)
+    }
+  }, [])
 
   useEffect(() => {
     window.api.getConfig().then((cfg) => {
@@ -195,8 +242,43 @@ export default function App() {
       }
     })
     const unsub2 = window.api.onBrowser((b) => setBrowser(b))
-    return () => { unsub1(); unsub2() }
-  }, [])
+    const unsub3 = window.api.onUpdateProgress((p) => setUpdateProgress(p.percent))
+    checkUpdates(false)
+    return () => { unsub1(); unsub2(); unsub3() }
+  }, [checkUpdates])
+
+  const handleDownloadUpdate = useCallback(async () => {
+    if (!updateInfo?.asset) return
+    setUpdateDownloading(true)
+    setUpdateError('')
+    setUpdateProgress(0)
+    try {
+      const res = await window.api.downloadUpdate(updateInfo.asset)
+      if (res.ok) setUpdateExtractDir(res.data.extractDir)
+      else setUpdateError(res.error)
+    } catch (err: any) {
+      setUpdateError(err.message || 'Erro ao baixar atualizacao')
+    } finally {
+      setUpdateDownloading(false)
+      setUpdateProgress(null)
+    }
+  }, [updateInfo])
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (!updateExtractDir) return
+    setUpdateInstalling(true)
+    setUpdateError('')
+    try {
+      const res = await window.api.installUpdate(updateExtractDir)
+      if (!res.ok) {
+        setUpdateError(res.error || 'Erro ao instalar atualizacao')
+        setUpdateInstalling(false)
+      }
+    } catch (err: any) {
+      setUpdateError(err.message || 'Erro ao instalar atualizacao')
+      setUpdateInstalling(false)
+    }
+  }, [updateExtractDir])
 
   useEffect(() => { urlRef.current?.focus() }, [tab])
 
@@ -501,6 +583,13 @@ export default function App() {
             ► {destino || lang.destNotDefined}
           </span>
           <div className="flex gap-1.5">
+            <button onClick={() => { setSettingsTab('geral'); setShowSettings(true) }}
+              title={updateInfo?.available ? `${lang.updateAvailable}: v${updateInfo.latestVersion}` : lang.updateTitle}
+              className={`relative w-7 h-7 flex items-center justify-center border-2 cursor-pointer transition-all text-[12px] disabled:opacity-50 disabled:cursor-not-allowed
+                ${updateInfo?.available ? 'bg-rpg-active border-rpg-gold text-rpg-gold' : 'bg-rpg-blue border-rpg-border text-rpg-border-light hover:bg-rpg-active hover:border-rpg-gold hover:text-rpg-gold'}`}>
+              ⟳
+              {updateInfo?.available && <span className="absolute -top-1 -right-1 w-2 h-2 bg-rpg-gold rounded-full animate-pulse" />}
+            </button>
             <button onClick={() => window.api.openFolder(destino)} title="Abrir pasta de downloads" disabled={isActive}
               className="w-7 h-7 flex items-center justify-center bg-rpg-blue border-2 border-rpg-border hover:bg-rpg-active hover:border-rpg-gold cursor-pointer transition-all text-rpg-border-light hover:text-rpg-gold text-[11px] disabled:opacity-50 disabled:cursor-not-allowed">📁</button>
             <button onClick={() => setShowSettings(true)} title={lang.settings} disabled={isActive}
@@ -531,7 +620,7 @@ export default function App() {
               ))}
             </div>
             {/* Content */}
-            <div className="p-4 min-h-[180px]">
+            <div className="p-4 min-h-[180px] max-h-[240px] overflow-y-auto">
               {settingsTab === 'geral' && (
                 <div className="flex flex-col gap-3">
                   <div className="flex flex-col gap-1.5">
@@ -571,6 +660,68 @@ export default function App() {
                         <option key={l.value} value={l.value}>{l.label}</option>
                       ))}
                     </select>
+                  </div>
+                  <div className="flex flex-col gap-1.5 border-t-3 border-[#0b1238] pt-3">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[9px] font-pixel text-rpg-gold uppercase">{lang.updateTitle}</label>
+                      <span className="text-[7px] font-pixel text-rpg-muted">v{APP_VERSION}</span>
+                    </div>
+                    {updateInfo?.available ? (
+                      <span className="text-[8px] font-pixel text-rpg-gold">
+                        {lang.updateAvailable}: v{updateInfo.latestVersion}
+                      </span>
+                    ) : (
+                      !updateChecking && updateInfo && (
+                        <span className="text-[7px] font-pixel text-green-400">{lang.updateUpToDate}</span>
+                      )
+                    )}
+                    {updateDownloading && (
+                      <div className="w-full h-2 bg-rpg-dark border-2 border-rpg-border overflow-hidden">
+                        <div className="h-full bg-rpg-gold transition-all duration-200"
+                          style={{ width: `${updateProgress !== null ? Math.min(updateProgress, 100) : 0}%` }} />
+                      </div>
+                    )}
+                    {updateExtractDir && !updateDownloading && (
+                      <span className="text-[7px] font-pixel text-green-400">{lang.updateReady}</span>
+                    )}
+                    {updateError && (
+                      <span className="text-[7px] font-pixel text-yellow-400 leading-relaxed whitespace-pre-line">{updateError}</span>
+                    )}
+                    <div className="flex gap-2 flex-wrap">
+                      <button onClick={() => checkUpdates(true)} disabled={updateChecking || updateDownloading || updateInstalling}
+                        className="px-3 py-2 bg-rpg-blue border-3 border-rpg-border text-white font-pixel text-[7px] cursor-pointer
+                          hover:bg-rpg-active hover:border-rpg-gold hover:text-rpg-gold shadow-[3px_3px_0_#080d2d]
+                          active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#080d2d] transition-all
+                          disabled:opacity-50 disabled:cursor-not-allowed">
+                        {updateChecking ? lang.updateChecking : lang.updateCheck}
+                      </button>
+                      {updateInfo?.available && updateInfo.asset && !updateExtractDir && (
+                        <button onClick={handleDownloadUpdate} disabled={updateDownloading || updateInstalling}
+                          className="px-3 py-2 bg-rpg-header border-3 border-rpg-gold text-rpg-gold font-pixel text-[7px] cursor-pointer
+                            hover:bg-[#405bb4] shadow-[3px_3px_0_#080d2d]
+                            active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#080d2d] transition-all
+                            disabled:opacity-50 disabled:cursor-not-allowed">
+                          {updateDownloading
+                            ? `${lang.updateDownloading}${updateProgress !== null ? ` ${Math.round(updateProgress)}%` : ''}`
+                            : lang.updateDownload}
+                        </button>
+                      )}
+                      {updateExtractDir && !updateDownloading && (
+                        <button onClick={handleInstallUpdate} disabled={updateInstalling}
+                          className="px-3 py-2 bg-rpg-header border-3 border-rpg-gold text-rpg-gold font-pixel text-[7px] cursor-pointer
+                            hover:bg-[#405bb4] shadow-[3px_3px_0_#080d2d]
+                            active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#080d2d] transition-all
+                            disabled:opacity-50 disabled:cursor-not-allowed">
+                          {updateInstalling ? lang.updateInstalling : lang.updateInstall}
+                        </button>
+                      )}
+                      <button onClick={() => window.api.openGithubReleases(updateInfo?.htmlUrl)}
+                        className="px-3 py-2 bg-rpg-blue border-3 border-rpg-border text-white font-pixel text-[7px] cursor-pointer
+                          hover:bg-rpg-active hover:border-rpg-gold hover:text-rpg-gold shadow-[3px_3px_0_#080d2d]
+                          active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#080d2d] transition-all">
+                        {lang.updateOpenGithub}
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
